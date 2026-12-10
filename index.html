@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CasaChiara — Affitti trasparenti, senza sorprese</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body class="bg-slate-50 text-slate-800 font-sans antialiased">
+
+  <!-- Navbar -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-10">
+    <div class="max-w-5xl mx-auto px-4 py-4 flex items-center justify-between">
+      <div class="flex items-center gap-2">
+        <span class="bg-emerald-600 text-white font-bold px-2.5 py-1 rounded-lg text-lg">CC</span>
+        <span class="text-xl font-bold tracking-tight text-slate-900">CasaChiara</span>
+      </div>
+      <span class="text-xs font-medium bg-emerald-50 text-emerald-700 px-3 py-1 rounded-full border border-emerald-200">
+        Beta Pubblica
+      </span>
+    </div>
+  </header>
+
+  <!-- Hero -->
+  <section class="bg-gradient-to-b from-white to-slate-50 border-b border-slate-200 py-12 px-4">
+    <div class="max-w-3xl mx-auto text-center">
+      <h1 class="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight mb-4">
+        Affitta a occhi aperti. Prima di firmare.
+      </h1>
+      <p class="text-base sm:text-lg text-slate-600 mb-6">
+        Leggi e condividi esperienze reali su appartamenti, proprietari e quartieri. Valutazioni separate tra gestione del proprietario e contesto della zona.
+      </p>
+      <a href="#aggiungi" class="inline-block bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-6 py-3 rounded-xl shadow-sm transition">
+        + Lascia una recensione
+      </a>
+    </div>
+  </section>
+
+  <!-- Main Content -->
+  <main class="max-w-5xl mx-auto px-4 py-10 grid grid-cols-1 lg:grid-cols-12 gap-8">
+
+    <!-- Elenco Recensioni -->
+    <section class="lg:col-span-7 space-y-6">
+      <div class="flex items-center justify-between">
+        <h2 class="text-xl font-bold text-slate-900">Ultime segnalazioni e recensioni</h2>
+        <button onclick="caricaRecensioni()" class="text-sm text-emerald-700 hover:underline font-medium">
+          Aggiorna
+        </button>
+      </div>
+      <div id="lista-recensioni" class="space-y-4">
+        <p class="text-slate-500 text-sm">Caricamento recensioni dal database...</p>
+      </div>
+    </section>
+
+    <!-- Form Nuova Recensione -->
+    <aside id="aggiungi" class="lg:col-span-5">
+      <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
+        <h2 class="text-lg font-bold text-slate-900 mb-1">Racconta la tua esperienza</h2>
+        <p class="text-xs text-slate-500 mb-5">Aiuta i prossimi inquilini con dati concreti e onesti.</p>
+
+        <form id="form-recensione" class="space-y-4">
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Città *</label>
+              <input type="text" id="city" required placeholder="es. Milano" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-emerald-600" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Quartiere</label>
+              <input type="text" id="district" placeholder="es. Città Studi" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-emerald-600" />
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Via / Zona indicativa (senza civico esatto) *</label>
+            <input type="text" id="address_approx" required placeholder="es. Zona Via Pacini" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-emerald-600" />
+          </div>
+
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Tipologia *</label>
+              <select id="property_type" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:border-emerald-600">
+                <option value="appartamento">Appartamento</option>
+                <option value="stanza">Stanza singola/doppia</option>
+                <option value="monolocale">Monolocale</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Canone mensile (€)</label>
+              <input type="number" id="monthly_rent_eur" placeholder="es. 750" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-emerald-600" />
+            </div>
+          </div>
+
+          <hr class="border-slate-100" />
+
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Il tuo ruolo *</label>
+            <select id="author_role" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:border-emerald-600">
+              <option value="ex_inquilino">Ex inquilino</option>
+              <option value="inquilino_attuale">Inquilino attuale</option>
+              <option value="visitatore">Ho visitato l'immobile</option>
+            </select>
+          </div>
+
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Voto Proprietario (1-5) *</label>
+              <select id="landlord_rating" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white">
+                <option value="5">5 - Ottimo</option>
+                <option value="4">4 - Buono</option>
+                <option value="3">3 - Nella media</option>
+                <option value="2">2 - Problematico</option>
+                <option value="1">1 - Da evitare</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Voto Zona/Contesto (1-5) *</label>
+              <select id="area_context_rating" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white">
+                <option value="5">5 - Ottima</option>
+                <option value="4">4 - Buona</option>
+                <option value="3">3 - Nella media</option>
+                <option value="2">2 - Rumorosa/Scomoda</option>
+                <option value="1">1 - Critica</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Titolo breve *</label>
+            <input type="text" id="title" required placeholder="es. Casa luminosa, proprietario puntuale" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-emerald-600" />
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Aspetti positivi</label>
+            <textarea id="pros" rows="2" placeholder="Cosa ha funzionato bene..." class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-emerald-600"></textarea>
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Criticità o cose da sapere</label>
+            <textarea id="cons" rows="2" placeholder="Spese impreviste, rumori, gestione caparra..." class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-emerald-600"></textarea>
+          </div>
+
+          <button type="submit" id="btn-invia" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-2.5 rounded-xl text-sm transition">
+            Pubblica su CasaChiara
+          </button>
+          <p id="msg-stato" class="text-xs text-center font-medium"></p>
+        </form>
+      </div>
+    </aside>
+  </main>
+
+  <script>
+    const SUPABASE_URL = 'https://kmdwubmjftpmhtctthls.supabase.co';
+    const SUPABASE_KEY = 'sb_publishable__ebwvF3UNv796vss1GofWQ_KEezJK6G';
+    const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+    async function caricaRecensioni() {
+      const container = document.getElementById('lista-recensioni');
+      const { data, error } = await db
+        .from('reviews')
+        .select('*, properties(city, district, address_approx, property_type, monthly_rent_eur)')
+        .order('created_at', { ascending: false });
+
+      if (error) {
+        container.innerHTML = `<p class="text-red-600 text-sm">Errore nel caricamento: ${error.message}</p>`;
+        return;
+      }
+
+      if (!data || data.length === 0) {
+        container.innerHTML = `
+          <div class="bg-white p-6 rounded-2xl border border-dashed border-slate-300 text-center">
+            <p class="text-slate-600 font-medium mb-1">Nessuna recensione ancora presente</p>
+            <p class="text-xs text-slate-500">Compila il modulo qui accanto per inserire la prima scheda di prova!</p>
+          </div>`;
+        return;
+      }
+
+      container.innerHTML = data.map(r => {
+        const prop = r.properties || {};
+        return `
+          <article class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+            <div class="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <span class="text-xs font-semibold uppercase tracking-wider text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-md">
+                  ${prop.city || ''} ${prop.district ? '• ' + prop.district : ''}
+                </span>
+                <h3 class="text-base font-bold text-slate-900 mt-1">${r.title}</h3>
+                <p class="text-xs text-slate-500">${prop.address_approx || ''} (${prop.property_type || ''}) ${prop.monthly_rent_eur ? '• ' + prop.monthly_rent_eur + ' €/mese' : ''}</p>
+              </div>
+              <div class="flex gap-2 text-xs font-semibold">
+                <span class="bg-slate-100 text-slate-800 px-2.5 py-1 rounded-lg">Proprietario: ${r.landlord_rating}/5</span>
+                <span class="bg-slate-100 text-slate-800 px-2.5 py-1 rounded-lg">Zona: ${r.area_context_rating}/5</span>
+              </div>
+            </div>
+            ${r.pros ? `<p class="text-sm text-slate-700"><strong class="text-emerald-700">Pro:</strong> ${r.pros}</p>` : ''}
+            ${r.cons ? `<p class="text-sm text-slate-700"><strong class="text-amber-700">Da sapere:</strong> ${r.cons}</p>` : ''}
+          </article>
+        `;
+      }).join('');
+    }
+
+    document.getElementById('form-recensione').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById('btn-invia');
+      const msg = document.getElementById('msg-stato');
+      btn.disabled = true;
+      btn.textContent = 'Salvataggio in corso...';
+      msg.textContent = '';
+
+      const rentVal = document.getElementById('monthly_rent_eur').value;
+
+      const { data: propData, error: propError } = await db
+        .from('properties')
+        .insert([{
+          city: document.getElementById('city').value.trim(),
+          district: document.getElementById('district').value.trim() || null,
+          address_approx: document.getElementById('address_approx').value.trim(),
+          property_type: document.getElementById('property_type').value,
+          monthly_rent_eur: rentVal ? parseInt(rentVal, 10) : null
+        }])
+        .select()
+        .single();
+
+      if (propError) {
+        msg.className = 'text-xs text-center font-medium text-red-600';
+        msg.textContent = 'Errore salvataggio immobile: ' + propError.message;
+        btn.disabled = false;
+        btn.textContent = 'Pubblica su CasaChiara';
+        return;
+      }
+
+      const { error: revError } = await db
+        .from('reviews')
+        .insert([{
+          property_id: propData.id,
+          author_role: document.getElementById('author_role').value,
+          landlord_rating: parseInt(document.getElementById('landlord_rating').value, 10),
+          area_context_rating: parseInt(document.getElementById('area_context_rating').value, 10),
+          title: document.getElementById('title').value.trim(),
+          pros: document.getElementById('pros').value.trim() || null,
+          cons: document.getElementById('cons').value.trim() || null
+        }]);
+
+      if (revError) {
+        msg.className = 'text-xs text-center font-medium text-red-600';
+        msg.textContent = 'Errore salvataggio recensione: ' + revError.message;
+      } else {
+        msg.className = 'text-xs text-center font-medium text-emerald-700';
+        msg.textContent = 'Recensione salvata con successo!';
+        e.target.reset();
+        await caricaRecensioni();
+      }
+
+      btn.disabled = false;
+      btn.textContent = 'Pubblica su CasaChiara';
+    });
+
+    caricaRecensioni();
+  </script>
+</body>
+</html>
