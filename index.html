@@ -3,259 +3,2380 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CasaChiara — Affitti trasparenti, senza sorprese</title>
+  <title>CasaChiara — Trasparenza negli affitti in tutta Italia</title>
+  <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
+  <!-- React & ReactDOM -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <!-- Babel per JSX -->
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- Supabase JS Client -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+    body { font-family: 'Inter', sans-serif; }
+  </style>
 </head>
-<body class="bg-slate-50 text-slate-800 font-sans antialiased">
+<body class="bg-slate-50 text-slate-900 antialiased">
+  <div id="root"></div>
 
-  <!-- Navbar -->
-  <header class="bg-white border-b border-slate-200 sticky top-0 z-10">
-    <div class="max-w-5xl mx-auto px-4 py-4 flex items-center justify-between">
-      <div class="flex items-center gap-2">
-        <span class="bg-emerald-600 text-white font-bold px-2.5 py-1 rounded-lg text-lg">CC</span>
-        <span class="text-xl font-bold tracking-tight text-slate-900">CasaChiara</span>
-      </div>
-      <span class="text-xs font-medium bg-emerald-50 text-emerald-700 px-3 py-1 rounded-full border border-emerald-200">
-        Beta Pubblica
-      </span>
-    </div>
-  </header>
+  <script type="text/babel">
+    const { useState, useEffect } = React;
 
-  <!-- Hero -->
-  <section class="bg-gradient-to-b from-white to-slate-50 border-b border-slate-200 py-12 px-4">
-    <div class="max-w-3xl mx-auto text-center">
-      <h1 class="text-3xl sm:text-4xl font-extrabold text-slate-900 tracking-tight mb-4">
-        Affitta a occhi aperti. Prima di firmare.
-      </h1>
-      <p class="text-base sm:text-lg text-slate-600 mb-6">
-        Leggi e condividi esperienze reali su appartamenti, proprietari e quartieri. Valutazioni separate tra gestione del proprietario e contesto della zona.
-      </p>
-      <a href="#aggiungi" class="inline-block bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-6 py-3 rounded-xl shadow-sm transition">
-        + Lascia una recensione
-      </a>
-    </div>
-  </section>
-
-  <!-- Main Content -->
-  <main class="max-w-5xl mx-auto px-4 py-10 grid grid-cols-1 lg:grid-cols-12 gap-8">
-
-    <!-- Elenco Recensioni -->
-    <section class="lg:col-span-7 space-y-6">
-      <div class="flex items-center justify-between">
-        <h2 class="text-xl font-bold text-slate-900">Ultime segnalazioni e recensioni</h2>
-        <button onclick="caricaRecensioni()" class="text-sm text-emerald-700 hover:underline font-medium">
-          Aggiorna
-        </button>
-      </div>
-      <div id="lista-recensioni" class="space-y-4">
-        <p class="text-slate-500 text-sm">Caricamento recensioni dal database...</p>
-      </div>
-    </section>
-
-    <!-- Form Nuova Recensione -->
-    <aside id="aggiungi" class="lg:col-span-5">
-      <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
-        <h2 class="text-lg font-bold text-slate-900 mb-1">Racconta la tua esperienza</h2>
-        <p class="text-xs text-slate-500 mb-5">Aiuta i prossimi inquilini con dati concreti e onesti.</p>
-
-        <form id="form-recensione" class="space-y-4">
-          <div class="grid grid-cols-2 gap-3">
-            <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">Città *</label>
-              <input type="text" id="city" required placeholder="es. Milano" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-emerald-600" />
-            </div>
-            <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">Quartiere</label>
-              <input type="text" id="district" placeholder="es. Città Studi" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-emerald-600" />
-            </div>
-          </div>
-
-          <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Via / Zona indicativa (senza civico esatto) *</label>
-            <input type="text" id="address_approx" required placeholder="es. Zona Via Pacini" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-emerald-600" />
-          </div>
-
-          <div class="grid grid-cols-2 gap-3">
-            <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">Tipologia *</label>
-              <select id="property_type" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:border-emerald-600">
-                <option value="appartamento">Appartamento</option>
-                <option value="stanza">Stanza singola/doppia</option>
-                <option value="monolocale">Monolocale</option>
-              </select>
-            </div>
-            <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">Canone mensile (€)</label>
-              <input type="number" id="monthly_rent_eur" placeholder="es. 750" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-emerald-600" />
-            </div>
-          </div>
-
-          <hr class="border-slate-100" />
-
-          <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Il tuo ruolo *</label>
-            <select id="author_role" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:border-emerald-600">
-              <option value="ex_inquilino">Ex inquilino</option>
-              <option value="inquilino_attuale">Inquilino attuale</option>
-              <option value="visitatore">Ho visitato l'immobile</option>
-            </select>
-          </div>
-
-          <div class="grid grid-cols-2 gap-3">
-            <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">Voto Proprietario (1-5) *</label>
-              <select id="landlord_rating" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white">
-                <option value="5">5 - Ottimo</option>
-                <option value="4">4 - Buono</option>
-                <option value="3">3 - Nella media</option>
-                <option value="2">2 - Problematico</option>
-                <option value="1">1 - Da evitare</option>
-              </select>
-            </div>
-            <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">Voto Zona/Contesto (1-5) *</label>
-              <select id="area_context_rating" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white">
-                <option value="5">5 - Ottima</option>
-                <option value="4">4 - Buona</option>
-                <option value="3">3 - Nella media</option>
-                <option value="2">2 - Rumorosa/Scomoda</option>
-                <option value="1">1 - Critica</option>
-              </select>
-            </div>
-          </div>
-
-          <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Titolo breve *</label>
-            <input type="text" id="title" required placeholder="es. Casa luminosa, proprietario puntuale" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-emerald-600" />
-          </div>
-
-          <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Aspetti positivi</label>
-            <textarea id="pros" rows="2" placeholder="Cosa ha funzionato bene..." class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-emerald-600"></textarea>
-          </div>
-
-          <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Criticità o cose da sapere</label>
-            <textarea id="cons" rows="2" placeholder="Spese impreviste, rumori, gestione caparra..." class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-emerald-600"></textarea>
-          </div>
-
-          <button type="submit" id="btn-invia" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-2.5 rounded-xl text-sm transition">
-            Pubblica su CasaChiara
-          </button>
-          <p id="msg-stato" class="text-xs text-center font-medium"></p>
-        </form>
-      </div>
-    </aside>
-  </main>
-
-  <script>
+    // --- CONFIGURAZIONE SUPABASE REAL-TIME ---
     const SUPABASE_URL = 'https://kmdwubmjftpmhtctthls.supabase.co';
     const SUPABASE_KEY = 'sb_publishable__ebwvF3UNv796vss1GofWQ_KEezJK6G';
-    const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+    const supabaseClient = window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
 
-    async function caricaRecensioni() {
-      const container = document.getElementById('lista-recensioni');
-      const { data, error } = await db
-        .from('reviews')
-        .select('*, properties(city, district, address_approx, property_type, monthly_rent_eur)')
-        .order('created_at', { ascending: false });
+    // --- DIZIONARIO BILINGUE (IT / EN) ---
+    const TRANSLATIONS = {
+      it: {
+        brandSubtitle: "Trasparenza negli affitti in tutta Italia",
+        navExplore: "1. Cerca Case & Recensioni",
+        navContract: "2. Analizza Contratto IA",
+        navHandover: "3. Verbale con Foto",
+        navRepairs: "4. Riparazioni & Test Muffa",
+        navMyProperties: "5. I Miei Immobili",
+        roleTenant: "Affittuario",
+        roleLandlord: "Locatore",
+        roleGuest: "Ospite",
+        logout: "Esci / Cambia ruolo",
+        ownerScoreLabel: "Proprietario",
+        contextScoreLabel: "Zona & Contesto",
+        notRated: "N.D.",
+        addReviewBtn: "+ Scrivi Recensione Verificata",
+        searchPlaceholder: "Cerca per città, via, CAP o parola chiave (es. Pavia, Milano, muffa, caparra)...",
+        filterMoldAll: "Muffa: Tutti gli stati",
+        filterMoldNone: "🟢 Casa asciutta / No muffa",
+        filterMoldMild: "🟡 Condensa lieve",
+        filterMoldSevere: "🔴 Muffa grave / Infiltrazioni",
+        ownerFooterTitle: "Sei un proprietario di casa e non sai a chi appoggiarti per le manutenzioni?",
+        ownerFooterDesc: "Contatta idraulici, elettricisti, imbianchini, falegnami e ditte anti-muffa verificati nella tua provincia.",
+        ownerFooterCta: "Trova un tecnico nella tua provincia",
+        proFooterTitle: "Sei un professionista o un artigiano in cerca di espansione?",
+        proFooterDesc: "Ti mettiamo in contatto diretto con proprietari di casa e inquilini nella tua provincia che cercano interventi rapidi.",
+        proFooterCta: "Candidati come Partner di Zona"
+      },
+      en: {
+        brandSubtitle: "Rental transparency across Italy",
+        navExplore: "1. Search Homes & Reviews",
+        navContract: "2. AI Contract Check",
+        navHandover: "3. Photo Handover Report",
+        navRepairs: "4. Repairs & Mold Test",
+        navMyProperties: "5. My Properties",
+        roleTenant: "Tenant",
+        roleLandlord: "Landlord",
+        roleGuest: "Guest",
+        logout: "Logout / Switch role",
+        ownerScoreLabel: "Landlord",
+        contextScoreLabel: "Area & Context",
+        notRated: "N/A",
+        addReviewBtn: "+ Write Verified Review",
+        searchPlaceholder: "Search by city, street, ZIP or keyword (e.g. Pavia, Milan, mold, deposit)...",
+        filterMoldAll: "Mold: All statuses",
+        filterMoldNone: "🟢 Dry home / No mold",
+        filterMoldMild: "🟡 Mild condensation",
+        filterMoldSevere: "🔴 Severe mold / Leaks",
+        ownerFooterTitle: "Are you a homeowner looking for reliable maintenance professionals?",
+        ownerFooterDesc: "Connect with verified plumbers, electricians, painters, carpenters and mold specialists in your province.",
+        ownerFooterCta: "Find a technician in your province",
+        proFooterTitle: "Are you a tradesperson or professional looking to grow?",
+        proFooterDesc: "We connect you directly with landlords and tenants in your province needing fast maintenance work.",
+        proFooterCta: "Apply as Local Partner"
+      }
+    };
 
-      if (error) {
-        container.innerHTML = `<p class="text-red-600 text-sm">Errore nel caricamento: ${error.message}</p>`;
-        return;
+    // --- MOTORE IA DI CONTROLLO LINGUAGGIO, DIFFAMAZIONE E PRIVACY (NOMI E COGNOMI) ---
+    const BAD_WORDS = [
+      'idiota', 'stupido', 'cretino', 'deficiente', 'pezzo di merda', 'merda',
+      'stronzo', 'bastardo', 'vaffanculo', 'cazzo', 'coglione', 'ladro',
+      'truffatore', 'disonesto', 'delinquente', 'pazzo', 'schifoso', 'maiale',
+      'scemo', 'imbecille', 'farabutto', 'canaglia', 'parassita', 'fuck', 'shit', 'idiot', 'scam'
+    ];
+
+    const FULL_NAME_REGEX = /\b(?:sig\.?ra?|signor[ae]?|dott\.?ssa?|ing\.|avv\.|geom\.)\s+[A-ZÀ-Ú][a-zà-ú]{2,}|\b[A-ZÀ-Ú][a-zà-ú]{2,}\s+[A-ZÀ-Ú][a-zà-ú]{2,}\b/g;
+
+    const ALLOWED_CAPITALIZED_PHRASES = [
+      'Via ', 'Viale ', 'Piazza ', 'Corso ', 'Borgo ', 'Largo ', 'Strada ',
+      'Pavia', 'Milano', 'Roma', 'Torino', 'Bologna', 'Firenze', 'Napoli', 'Genova',
+      'CasaChiara', 'Enel', 'Fastweb', 'Vodafone', 'Ikea', 'Poste Italiane'
+    ];
+
+    function analyzeTextWithAI(text, options = {}) {
+      const { minChars = 0, requireMinChars = false } = options;
+      const trimmed = (text || '').trim();
+
+      if (!trimmed) {
+        if (requireMinChars && minChars > 0) {
+          return {
+            isClean: false,
+            issues: [`Inserisci una giustificazione oggettiva di almeno ${minChars} caratteri.`],
+            hasProfanity: false,
+            hasFullName: false
+          };
+        }
+        return { isClean: true, issues: [], hasProfanity: false, hasFullName: false };
       }
 
-      if (!data || data.length === 0) {
-        container.innerHTML = `
-          <div class="bg-white p-6 rounded-2xl border border-dashed border-slate-300 text-center">
-            <p class="text-slate-600 font-medium mb-1">Nessuna recensione ancora presente</p>
-            <p class="text-xs text-slate-500">Compila il modulo qui accanto per inserire la prima scheda di prova!</p>
-          </div>`;
-        return;
+      const lower = trimmed.toLowerCase();
+      const issues = [];
+      let hasProfanity = false;
+      let hasFullName = false;
+
+      const normalizedSpaces = trimmed.replace(/\s+/g, ' ');
+      const isRepeatedChars = /^(.)\1{4,}$/.test(normalizedSpaces.replace(/\s+/g, ''));
+      if ((requireMinChars && minChars > 0 && (normalizedSpaces.length < minChars || isRepeatedChars)) || isRepeatedChars) {
+        issues.push(
+          `Scrivi una giustificazione chiara e utile di almeno ${minChars || 15} caratteri (evita parole singole come "ok" o caratteri ripetuti).`
+        );
       }
 
-      container.innerHTML = data.map(r => {
-        const prop = r.properties || {};
-        return `
-          <article class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3">
-            <div class="flex flex-wrap items-start justify-between gap-2">
-              <div>
-                <span class="text-xs font-semibold uppercase tracking-wider text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-md">
-                  ${prop.city || ''} ${prop.district ? '• ' + prop.district : ''}
-                </span>
-                <h3 class="text-base font-bold text-slate-900 mt-1">${r.title}</h3>
-                <p class="text-xs text-slate-500">${prop.address_approx || ''} (${prop.property_type || ''}) ${prop.monthly_rent_eur ? '• ' + prop.monthly_rent_eur + ' €/mese' : ''}</p>
-              </div>
-              <div class="flex gap-2 text-xs font-semibold">
-                <span class="bg-slate-100 text-slate-800 px-2.5 py-1 rounded-lg">Proprietario: ${r.landlord_rating}/5</span>
-                <span class="bg-slate-100 text-slate-800 px-2.5 py-1 rounded-lg">Zona: ${r.area_context_rating}/5</span>
-              </div>
-            </div>
-            ${r.pros ? `<p class="text-sm text-slate-700"><strong class="text-emerald-700">Pro:</strong> ${r.pros}</p>` : ''}
-            ${r.cons ? `<p class="text-sm text-slate-700"><strong class="text-amber-700">Da sapere:</strong> ${r.cons}</p>` : ''}
-          </article>
-        `;
-      }).join('');
+      const foundBad = BAD_WORDS.filter((w) => {
+        const regex = new RegExp(`\\b${w}\\b`, 'i');
+        return regex.test(lower);
+      });
+
+      if (foundBad.length > 0) {
+        hasProfanity = true;
+        issues.push(
+          `Linguaggio offensivo o accusa personale rilevata ("${foundBad.join(', ')}"). Descrivi solo fatti oggettivi e verificabili.`
+        );
+      }
+
+      const titleSurnameRegex = /\b(?:sig\.?ra?|signor[ae]?|dott\.?(?:ssa)?|dottoressa|geom\.?|geometra|avv\.?|avvocato|ing\.?|ingegnere|rag\.?|ragioniere|arch\.?|architetto)\s+[A-ZÀ-Ú][a-zà-ú]{2,}\b/g;
+      const matches = trimmed.match(FULL_NAME_REGEX) || [];
+      const titleMatches = trimmed.match(titleSurnameRegex) || [];
+      const suspiciousNames = [...matches, ...titleMatches].filter((m) => {
+        return !ALLOWED_CAPITALIZED_PHRASES.some((allowed) => m.startsWith(allowed.trim()) || allowed.includes(m));
+      });
+
+      if (suspiciousNames.length > 0) {
+        hasFullName = true;
+        issues.push(
+          `Privacy Alert: rilevato possibile nome/cognome o titolo con cognome ("${suspiciousNames[0]}"). Usa solo le iniziali (es. "M. R." o "Sig. R.") o un ruolo generico.`
+        );
+      }
+
+      const emailRegex = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/;
+      const phoneRegex = /(?:\+39\s?)?(?:3\d{2}|0\d{1,3})[\s.-]?\d{3}[\s.-]?\d{3,4}/;
+      if (emailRegex.test(trimmed) || phoneRegex.test(trimmed)) {
+        hasFullName = true;
+        issues.push(
+          'Privacy Alert: non è consentito inserire numeri di telefono o indirizzi email privati nelle recensioni.'
+        );
+      }
+
+      return {
+        isClean: issues.length === 0,
+        issues,
+        hasProfanity,
+        hasFullName
+      };
     }
 
-    document.getElementById('form-recensione').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const btn = document.getElementById('btn-invia');
-      const msg = document.getElementById('msg-stato');
-      btn.disabled = true;
-      btn.textContent = 'Salvataggio in corso...';
-      msg.textContent = '';
+    function sanitizeTextWithAI(text) {
+      let cleaned = text || '';
+      const replacements = {
+        'ladro': 'persona che ha trattenuto somme senza giustificativi',
+        'truffatore': 'soggetto poco trasparente nella gestione contrattuale',
+        'disonesto': 'poco corretto nella gestione accordata',
+        'bugiardo': 'non coerente con quanto dichiarato inizialmente',
+        'pazzo': 'poco collaborativo',
+        'idiota': 'poco professionale',
+        'stupido': 'inadeguato',
+        'cretino': 'poco corretto',
+        'stronzo': 'scortese',
+        'bastardo': 'scorretto',
+        'merda': 'pessima situazione',
+        'cazzo': 'nulla',
+        'coglione': 'soggetto scortese',
+        'schifoso': 'in pessime condizioni igieniche'
+      };
 
-      const rentVal = document.getElementById('monthly_rent_eur').value;
+      Object.entries(replacements).forEach(([bad, good]) => {
+        const regex = new RegExp(`\\b${bad}\\b`, 'gi');
+        cleaned = cleaned.replace(regex, good);
+      });
 
-      const { data: propData, error: propError } = await db
-        .from('properties')
-        .insert([{
-          city: document.getElementById('city').value.trim(),
-          district: document.getElementById('district').value.trim() || null,
-          address_approx: document.getElementById('address_approx').value.trim(),
-          property_type: document.getElementById('property_type').value,
-          monthly_rent_eur: rentVal ? parseInt(rentVal, 10) : null
-        }])
-        .select()
-        .single();
+      cleaned = cleaned.replace(
+        /\b(?:sig\.?ra?|signor[ae]?|dott\.?(?:ssa)?|dottoressa|geom\.?|geometra|avv\.?|avvocato|ing\.?|ingegnere|rag\.?|ragioniere|arch\.?|architetto)\s+([A-ZÀ-Ú])[a-zà-ú]{2,}\b/g,
+        (match, initial) => {
+          const prefix = match.split(/\s+/)[0];
+          return `${prefix} ${initial.toUpperCase()}.`;
+        }
+      );
 
-      if (propError) {
-        msg.className = 'text-xs text-center font-medium text-red-600';
-        msg.textContent = 'Errore salvataggio immobile: ' + propError.message;
-        btn.disabled = false;
-        btn.textContent = 'Pubblica su CasaChiara';
-        return;
+      cleaned = cleaned.replace(FULL_NAME_REGEX, (match) => {
+        if (ALLOWED_CAPITALIZED_PHRASES.some((allowed) => match.startsWith(allowed.trim()) || allowed.includes(match))) {
+          return match;
+        }
+        const parts = match.trim().split(/\s+/);
+        return parts.map((p) => `${p[0].toUpperCase()}.`).join(' ');
+      });
+
+      cleaned = cleaned.replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, '[email rimossa]');
+      cleaned = cleaned.replace(/(?:\+39\s?)?(?:3\d{2}|0\d{1,3})[\s.-]?\d{3}[\s.-]?\d{3,4}/g, '[telefono rimosso]');
+
+      return cleaned;
+    }
+
+    // --- CONFIGURAZIONE VOCI RECENSIONE ---
+    const OWNER_CRITERIA = [
+      {
+        key: 'maintenanceSpeed',
+        label: 'Velocità intervento manutenzione',
+        placeholder: 'Es. Guasto alla caldaia risolto in 48 ore tramite tecnico incaricato...'
+      },
+      {
+        key: 'listingAccuracy',
+        label: 'Coerenza annuncio / realtà',
+        placeholder: 'Es. Foto, metratura e stato degli arredi corrispondevano esattamente all’annuncio...'
+      },
+      {
+        key: 'communication',
+        label: 'Comunicazione e disponibilità',
+        placeholder: 'Es. Risponde rapidamente ai messaggi e rispetta sempre il preavviso per le visite...'
+      },
+      {
+        key: 'expensesTransparency',
+        label: 'Trasparenza spese e conguagli',
+        placeholder: 'Es. Ha fornito tutte le bollette originali e il dettaglio del conguaglio condominiale...'
+      },
+      {
+        key: 'depositReturn',
+        label: 'Restituzione caparra',
+        placeholder: 'Es. Caparra restituita per intero tramite bonifico entro 10 giorni dalla riconsegna...'
+      }
+    ];
+
+    const CONTEXT_CRITERIA = [
+      {
+        key: 'neighborhood',
+        label: 'Quartiere, sicurezza e vivibilità',
+        placeholder: 'Es. Zona ben illuminata la sera, strade curate e ambiente piacevole...'
+      },
+      {
+        key: 'servicesAmenities',
+        label: 'Servizi & Comodità (supermercati, bus/treno, farmacie)',
+        placeholder: 'Es. Supermercato e fermata bus a 150m, farmacia sotto casa e stazione raggiungibile a piedi...'
+      },
+      {
+        key: 'neighborsNoise',
+        label: 'Vicinato e silenziosità palazzo',
+        placeholder: 'Es. Palazzo tranquillo, buon isolamento acustico tra gli appartamenti (usa solo iniziali se citi terzi)...'
+      },
+      {
+        key: 'connectivity',
+        label: 'Connessione Fibra / Copertura rete',
+        placeholder: 'Es. Fibra FTTH 1 Giga attiva e segnale 5G ottimo in tutte le stanze...'
+      }
+    ];
+
+    // --- DATI INIZIALI DI ESEMPIO ---
+    const INITIAL_PROPERTIES = [
+      {
+        id: 'prop-1',
+        landlordId: 'LOC-PV-101',
+        landlordName: 'Studio Immobiliare Ticino / Proprietario Verificato',
+        title: 'Bilocale ristrutturato vicino Policlinico e Facoltà Scientifiche',
+        address: 'Via Ferrata 14, Pavia (PV)',
+        city: 'Pavia',
+        propertyType: 'Appartamento / Stanza privata',
+        rent: 680,
+        condoFees: 95,
+        includedUtilities: ['Acqua', 'Riscaldamento centralizzato'],
+        conguaglioBehavior: 'Trasparente con pezze giustificative',
+        moldStatus: 'none',
+        moldRoom: 'Nessuna stanza',
+        ownerRating: 4.7,
+        contextRating: 4.5,
+        reviewsCount: 2,
+        reviews: [
+          {
+            id: 'rev-101',
+            author: 'Giulia M. (Inquilina verificata)',
+            period: 'Set 2024 – Lug 2026',
+            contractType: 'Studenti Universitari',
+            occupants: '2 persone (studentesse coinquiline)',
+            ownerRating: 4.8,
+            contextRating: 4.5,
+            ownerDetails: [
+              { label: 'Velocità intervento manutenzione', score: 5, reason: 'Si è bloccata la tapparella elettrica in sala, tecnico inviato il giorno successivo.' },
+              { label: 'Coerenza annuncio / realtà', score: 5, reason: 'Mobili nuovi come in foto e infissi con doppi vetri reali.' },
+              { label: 'Comunicazione e disponibilità', score: 5, reason: 'Sempre reperibile su WhatsApp in orario lavorativo e molto educato.' },
+              { label: 'Trasparenza spese e conguagli', score: 4, reason: 'Inviato il rendiconto dell’amministratore a fine anno; acqua e riscaldamento erano già nel condominio.' },
+              { label: 'Restituzione caparra', score: 5, reason: 'Restituita interamente al momento della firma del verbale di uscita.' }
+            ],
+            contextDetails: [
+              { label: 'Quartiere, sicurezza e vivibilità', score: 5, reason: 'Zona universitaria molto ordinata, sicura e ben illuminata anche di sera.' },
+              { label: 'Servizi & Comodità (supermercati, bus/treno, farmacie)', score: 5, reason: 'Supermercato, farmacia e fermata linea 3 a due minuti a piedi, comodissimo per le facoltà.' },
+              { label: 'Vicinato e silenziosità palazzo', score: 4, reason: 'Condominio abitato soprattutto da medici e ricercatori, molto silenzioso.' },
+              { label: 'Connessione Fibra / Copertura rete', score: 4, reason: 'Fibra misto rame stabile sui 150 Mbps, ottima per videolezioni.' }
+            ],
+            summary: 'Esperienza molto positiva per due anni. Casa calda d’inverno e zero umidità.',
+            landlordReply: 'Grazie Giulia! È stato un piacere avervi come inquiline, avete lasciato l’appartamento in condizioni impeccabili.'
+          }
+        ]
+      },
+      {
+        id: 'prop-2',
+        landlordId: 'LOC-MI-204',
+        landlordName: 'Privato (Codice LOC-MI-204)',
+        title: 'Trilocale luminoso in palazzo d’epoca con cortile interno',
+        address: 'Viale Matteotti 42, Pavia (PV)',
+        city: 'Pavia',
+        propertyType: 'Appartamento / Stanza privata',
+        rent: 850,
+        condoFees: 140,
+        includedUtilities: ['Acqua'],
+        conguaglioBehavior: 'Richieste extra senza documenti',
+        moldStatus: 'mild',
+        moldRoom: 'Angolo soffitto bagno cieco',
+        ownerRating: 2.8,
+        contextRating: 4.8,
+        reviewsCount: 1,
+        reviews: [
+          {
+            id: 'rev-102',
+            author: 'Lorenzo T. (Ex inquilino)',
+            period: 'Ott 2024 – Set 2025',
+            contractType: 'Concordato 3+2',
+            occupants: '3 persone (lavoratori / specializzandi)',
+            ownerRating: 2.8,
+            contextRating: 4.8,
+            ownerDetails: [
+              { label: 'Velocità intervento manutenzione', score: 3, reason: 'Per sostituire la lavatrice rotta abbiamo atteso quasi due settimane.' },
+              { label: 'Coerenza annuncio / realtà', score: 4, reason: 'Appartamento molto bello e spazioso, fedelissimo alle foto.' },
+              { label: 'Comunicazione e disponibilità', score: 3, reason: 'Cordiale all’inizio, più lento nel rispondere negli ultimi mesi di contratto.' },
+              { label: 'Trasparenza spese e conguagli', score: 2, reason: 'Chiesto un conguaglio di 380€ a voce senza allegare il riparto dell’amministratore.' },
+              { label: 'Restituzione caparra', score: 2, reason: 'Trattenuti 200€ per presunta tinteggiatura di un angolo con condensa in bagno già presente.' }
+            ],
+            contextDetails: [
+              { label: 'Quartiere, sicurezza e vivibilità', score: 5, reason: 'Viale alberato elegante e ben frequentato a tutte le ore.' },
+              { label: 'Servizi & Comodità (supermercati, bus/treno, farmacie)', score: 5, reason: 'Stazione ferroviaria a 6 minuti a piedi, supermercato e poste sotto casa.' },
+              { label: 'Vicinato e silenziosità palazzo', score: 4, reason: 'Affaccio interno molto silenzioso nonostante il viale trafficato.' },
+              { label: 'Connessione Fibra / Copertura rete', score: 5, reason: 'Fibra FTTH pura ultraveloce già cablata in ingresso.' }
+            ],
+            summary: 'Zona fantastica e casa bella, ma consigliamo di fare foto dettagliate al check-in e pretendere i documenti per il conguaglio.',
+            landlordReply: null
+          }
+        ]
+      },
+      {
+        id: 'prop-3',
+        landlordId: 'LOC-BO-309',
+        landlordName: 'Residenza Universitaria Campus Nord',
+        title: 'Stanza singola con bagno privato in Residenza Universitaria',
+        address: 'Via San Giacomo 18, Bologna (BO)',
+        city: 'Bologna',
+        propertyType: 'Residenza universitaria / Studentato',
+        rent: 720,
+        condoFees: 0,
+        includedUtilities: ['Acqua', 'Riscaldamento/Gas', 'Luce', 'Wi-Fi'],
+        conguaglioBehavior: 'Forfait fisso (nessun conguaglio)',
+        moldStatus: 'none',
+        moldRoom: 'Nessuna stanza',
+        ownerRating: 4.4,
+        contextRating: null,
+        reviewsCount: 1,
+        reviews: [
+          {
+            id: 'rev-103',
+            author: 'Chiara B. (Studentessa)',
+            period: 'Set 2025 – Giu 2026',
+            contractType: 'Transitorio / Studentato',
+            occupants: '1 persona (camera singola)',
+            ownerRating: 4.4,
+            contextRating: null,
+            ownerDetails: [
+              { label: 'Velocità intervento manutenzione', score: 5, reason: 'Portineria attiva e manutentore interno che interviene entro 24h.' },
+              { label: 'Coerenza annuncio / realtà', score: 4, reason: 'Camera identica al render, spazi comuni sempre puliti.' },
+              { label: 'Comunicazione e disponibilità', score: 4, reason: 'Segreteria organizzata tramite app dedicata.' },
+              { label: 'Trasparenza spese e conguagli', score: 5, reason: 'Tutto incluso nella retta mensile senza alcuna sorpresa finale.' },
+              { label: 'Restituzione caparra', score: 4, reason: 'Deposito riaccreditato entro 30 giorni come da regolamento.' }
+            ],
+            contextDetails: [],
+            summary: 'Ottima soluzione chiavi in mano per il primo anno fuori sede, nessun pensiero per le bollette.',
+            landlordReply: null
+          }
+        ]
+      }
+    ];
+
+    // --- COMPONENTE STELLE VISIVE ---
+    function StarDisplay({ rating, size = 15 }) {
+      if (rating === null || rating === undefined) {
+        return <span className="text-xs font-medium text-slate-400">N.D.</span>;
+      }
+      const rounded = Math.round(rating);
+      return (
+        <div className="inline-flex items-center gap-0.5">
+          {[1, 2, 3, 4, 5].map((n) => (
+            <span
+              key={n}
+              style={{ fontSize: `${size}px` }}
+              className={n <= rounded ? 'text-amber-400 leading-none' : 'text-slate-300 leading-none'}
+            >
+              ★
+            </span>
+          ))}
+          <span className="ml-1 text-xs font-bold text-slate-800">{Number(rating).toFixed(1)}</span>
+        </div>
+      );
+    }
+
+    function App() {
+      const [lang, setLang] = useState('it');
+      const t = TRANSLATIONS[lang];
+
+      const [user, setUser] = useState(null);
+      const [authStep, setAuthStep] = useState('role_or_login');
+      const [authMode, setAuthMode] = useState('login');
+      const [selectedRole, setSelectedRole] = useState('tenant');
+      const [emailInput, setEmailInput] = useState('');
+      const [passwordInput, setPasswordInput] = useState('');
+      const [landlordCodeInput, setLandlordCodeInput] = useState('LOC-PV-101');
+      const [rememberMe, setRememberMe] = useState(true);
+      const [otpInput, setOtpInput] = useState('');
+      const [generatedOtp, setGeneratedOtp] = useState('482910');
+      const [authError, setAuthError] = useState('');
+
+      const [activeTab, setActiveTab] = useState('explore');
+      const [properties, setProperties] = useState(INITIAL_PROPERTIES);
+      const [dbSyncStatus, setDbSyncStatus] = useState('Connesso a Supabase');
+      const [searchQuery, setSearchQuery] = useState('');
+      const [moldFilter, setMoldFilter] = useState('all');
+      const [expandedPropertyId, setExpandedPropertyId] = useState('prop-1');
+
+      const [replyDrafts, setReplyDrafts] = useState({});
+      const [replyLegalFlags, setReplyLegalFlags] = useState({});
+      const [replyFeedback, setReplyFeedback] = useState({});
+
+      // Wizard Nuova Recensione
+      const [showReviewWizard, setShowReviewWizard] = useState(false);
+      const [reviewTargetPropId, setReviewTargetPropId] = useState('prop-1');
+      const [isNewPropertyMode, setIsNewPropertyMode] = useState(false);
+      const [newPropCity, setNewPropCity] = useState('');
+      const [newPropAddress, setNewPropAddress] = useState('');
+      const [newPropTitle, setNewPropTitle] = useState('');
+      const [newPropRent, setNewPropRent] = useState('750');
+      const [newPropCondo, setNewPropCondo] = useState('90');
+
+      const [reviewPeriod, setReviewPeriod] = useState('Set 2025 – Lug 2026');
+      const [reviewContractType, setReviewContractType] = useState('Studenti Universitari');
+      const [reviewOccupants, setReviewOccupants] = useState('2 persone (coinquilini)');
+      const [reviewIncludedUtils, setReviewIncludedUtils] = useState(['Acqua']);
+      const [reviewConguaglio, setReviewConguaglio] = useState('Trasparente con pezze giustificative');
+      const [reviewMoldStatus, setReviewMoldStatus] = useState('none');
+      const [reviewMoldRoom, setReviewMoldRoom] = useState('');
+      const [reviewSummary, setReviewSummary] = useState('');
+      const [reviewDisclaimerAccepted, setReviewDisclaimerAccepted] = useState(false);
+      const [reviewSubmitError, setReviewSubmitError] = useState('');
+
+      const [ownerScores, setOwnerScores] = useState({
+        maintenanceSpeed: { score: 0, reason: '' },
+        listingAccuracy: { score: 0, reason: '' },
+        communication: { score: 0, reason: '' },
+        expensesTransparency: { score: 0, reason: '' },
+        depositReturn: { score: 0, reason: '' }
+      });
+
+      const [contextScores, setContextScores] = useState({
+        neighborhood: { score: 0, reason: '' },
+        servicesAmenities: { score: 0, reason: '' },
+        neighborsNoise: { score: 0, reason: '' },
+        connectivity: { score: 0, reason: '' }
+      });
+
+      // Analizzatore Contratti IA
+      const [contractText, setContractText] = useState(
+        'Art. 7 - Spese di tinteggiatura: Alla cessazione della locazione, il conduttore si obbliga a ritinteggiare a proprie cure e spese l’intero immobile a prescindere dallo stato d’uso. Art. 9 - Riparazioni: Ogni intervento straordinario su caldaia e impianti resta a carico del conduttore.'
+      );
+      const [contractAnalysisResult, setContractAnalysisResult] = useState(null);
+
+      // Verbale di Consegna
+      const [handoverMeters, setHandoverMeters] = useState({
+        electricity: '14.520 kWh',
+        gas: '3.890 m³',
+        water: '412 m³',
+        keysCount: '3 mazzi completi'
+      });
+      const [handoverRooms, setHandoverRooms] = useState([
+        { id: 'r1', name: 'Soggiorno / Cucina', wallsStatus: 'clean', notes: 'Pareti tinteggiate, piano cottura funzionante.' },
+        { id: 'r2', name: 'Camera da letto', wallsStatus: 'fresh_paint', notes: 'Angolo nord-est con vernice molto fresca rispetto al resto della parete.' },
+        { id: 'r3', name: 'Bagno', wallsStatus: 'clean', notes: 'Box doccia integro, aerazione attiva.' }
+      ]);
+      const [handoverSavedBanner, setHandoverSavedBanner] = useState(false);
+
+      // Test Muffa
+      const [moldQ1, setMoldQ1] = useState('external_wall');
+      const [moldQ2, setMoldQ2] = useState('dry_wall');
+      const [moldQ3, setMoldQ3] = useState('condensation');
+
+      // Modali Footer
+      const [activeFooterModal, setActiveFooterModal] = useState(null);
+      const [modalFormSent, setModalFormSent] = useState(false);
+
+      // Caricamento sessione salvata & recensioni reali da Supabase
+      useEffect(() => {
+        try {
+          const saved = localStorage.getItem('casachiara_session_v2');
+          if (saved) {
+            const parsed = JSON.parse(saved);
+            if (parsed && parsed.email) setUser(parsed);
+          }
+        } catch (e) {}
+
+        async function loadFromSupabase() {
+          if (!supabaseClient) return;
+          try {
+            const { data, error } = await supabaseClient
+              .from('reviews')
+              .select('*, properties(id, city, district, address_approx, property_type, monthly_rent_eur)')
+              .order('created_at', { ascending: false });
+
+            if (!error && data && data.length > 0) {
+              const dbMapped = data.map((row, index) => {
+                const prop = row.properties || {};
+                return {
+                  id: `db-prop-${row.id || index}`,
+                  landlordId: 'LOC-VERIFICATO',
+                  landlordName: 'Proprietario / Gestore Verificato',
+                  title: row.title || `Immobile in ${prop.address_approx || prop.city || 'Italia'}`,
+                  address: `${prop.address_approx || ''}, ${prop.city || 'Italia'}`,
+                  city: prop.city || 'Italia',
+                  propertyType: prop.property_type || 'Appartamento',
+                  rent: prop.monthly_rent_eur || 700,
+                  condoFees: 80,
+                  includedUtilities: ['Acqua'],
+                  conguaglioBehavior: 'Trasparente con pezze giustificative',
+                  moldStatus: 'none',
+                  moldRoom: 'Nessuna stanza',
+                  ownerRating: Number(row.landlord_rating || 4.5),
+                  contextRating: row.area_context_rating ? Number(row.area_context_rating) : null,
+                  reviewsCount: 1,
+                  reviews: [
+                    {
+                      id: `db-rev-${row.id || index}`,
+                      author: `${row.author_role || 'Inquilino verificato'}`,
+                      period: 'Esperienza Verificata',
+                      contractType: 'Locazione Residenziale',
+                      occupants: 'Nucleo verificato',
+                      ownerRating: Number(row.landlord_rating || 4.5),
+                      contextRating: row.area_context_rating ? Number(row.area_context_rating) : null,
+                      ownerDetails: [
+                        { label: 'Aspetti positivi segnalati', score: row.landlord_rating || 5, reason: row.pros || 'Gestione regolare e conforme agli accordi.' },
+                        { label: 'Criticità / Note per futuri inquilini', score: row.landlord_rating || 4, reason: row.cons || 'Nessuna criticità grave segnalata.' }
+                      ],
+                      contextDetails: row.area_context_rating
+                        ? [{ label: 'Valutazione Zona e Contesto', score: row.area_context_rating, reason: 'Valutazione verificata sul quartiere e servizi.' }]
+                        : [],
+                      summary: row.title || 'Recensione salvata su CasaChiara.',
+                      landlordReply: null
+                    }
+                  ]
+                };
+              });
+              setProperties([...dbMapped, ...INITIAL_PROPERTIES]);
+              setDbSyncStatus(`Sincronizzato (${data.length} dal database)`);
+            }
+          } catch (err) {
+            setDbSyncStatus('Modalità locale attiva');
+          }
+        }
+        loadFromSupabase();
+      }, []);
+
+      const handleStartLogin = (e) => {
+        e.preventDefault();
+        setAuthError('');
+        if (!emailInput.includes('@') || passwordInput.length < 4) {
+          setAuthError('Inserisci un indirizzo email valido e una password di almeno 4 caratteri.');
+          return;
+        }
+        const newCode = String(Math.floor(100000 + Math.random() * 900000));
+        setGeneratedOtp(newCode);
+        setOtpInput('');
+        setAuthStep('2fa');
+      };
+
+      const handleVerify2FA = (e) => {
+        e.preventDefault();
+        setAuthError('');
+        if (otpInput.trim() !== generatedOtp) {
+          setAuthError('Codice di verifica errato. Usa il codice mostrato nel riquadro di simulazione.');
+          return;
+        }
+        const sessionUser = {
+          role: selectedRole,
+          email: emailInput.trim(),
+          landlordId: selectedRole === 'landlord' ? landlordCodeInput.trim() : null,
+          verified2FA: true
+        };
+        setUser(sessionUser);
+        if (rememberMe) {
+          try {
+            localStorage.setItem('casachiara_session_v2', JSON.stringify(sessionUser));
+          } catch (e) {}
+        }
+        setActiveTab(selectedRole === 'landlord' ? 'my_properties' : 'explore');
+      };
+
+      const handleEnterAsGuest = () => {
+        setUser({ role: 'guest', email: 'ospite@casachiara.it', verified2FA: false });
+        setActiveTab('explore');
+      };
+
+      const handleLogout = () => {
+        setUser(null);
+        setAuthStep('role_or_login');
+        try {
+          localStorage.removeItem('casachiara_session_v2');
+        } catch (e) {}
+      };
+
+      const handlePublishReview = async (e) => {
+        e.preventDefault();
+        setReviewSubmitError('');
+
+        if (isNewPropertyMode && (!newPropCity.trim() || !newPropAddress.trim() || !newPropTitle.trim())) {
+          setReviewSubmitError('Compila Città, Via/Zona indicativa e Titolo del nuovo immobile.');
+          return;
+        }
+
+        for (const crit of OWNER_CRITERIA) {
+          const entry = ownerScores[crit.key];
+          if (!entry.score || entry.score < 1) {
+            setReviewSubmitError(`Assegna da 1 a 5 stelle alla voce obbligatoria: "${crit.label}".`);
+            return;
+          }
+          const aiCheck = analyzeTextWithAI(entry.reason, { minChars: 15, requireMinChars: true });
+          if (!aiCheck.isClean) {
+            setReviewSubmitError(`Controllo IA bloccato su "${crit.label}": ${aiCheck.issues.join(' ')}`);
+            return;
+          }
+        }
+
+        const activeContextEntries = [];
+        for (const crit of CONTEXT_CRITERIA) {
+          const entry = contextScores[crit.key];
+          if (entry.score > 0) {
+            const aiCheck = analyzeTextWithAI(entry.reason, { minChars: 15, requireMinChars: true });
+            if (!aiCheck.isClean) {
+              setReviewSubmitError(`Controllo IA bloccato su "${crit.label}": ${aiCheck.issues.join(' ')}`);
+              return;
+            }
+            activeContextEntries.push({ label: crit.label, score: entry.score, reason: entry.reason.trim() });
+          }
+        }
+
+        if (reviewSummary.trim().length < 15) {
+          setReviewSubmitError('Inserisci un riepilogo generale dell’esperienza di almeno 15 caratteri.');
+          return;
+        }
+        const summaryAi = analyzeTextWithAI(reviewSummary);
+        if (!summaryAi.isClean) {
+          setReviewSubmitError(`Controllo IA bloccato nel riepilogo: ${summaryAi.issues.join(' ')}`);
+          return;
+        }
+
+        if (!reviewDisclaimerAccepted) {
+          setReviewSubmitError('Devi spuntare la dichiarazione di assunzione di responsabilità e manleva prima di pubblicare.');
+          return;
+        }
+
+        const ownerAvg =
+          OWNER_CRITERIA.reduce((acc, c) => acc + ownerScores[c.key].score, 0) / OWNER_CRITERIA.length;
+
+        const contextAvg =
+          activeContextEntries.length > 0
+            ? activeContextEntries.reduce((acc, item) => acc + item.score, 0) / activeContextEntries.length
+            : null;
+
+        const newReview = {
+          id: `rev-${Date.now()}`,
+          author: `${user.email.split('@')[0]} (Inquilino verificato)`,
+          period: reviewPeriod,
+          contractType: reviewContractType,
+          occupants: reviewOccupants,
+          ownerRating: Number(ownerAvg.toFixed(1)),
+          contextRating: contextAvg ? Number(contextAvg.toFixed(1)) : null,
+          ownerDetails: OWNER_CRITERIA.map((c) => ({
+            label: c.label,
+            score: ownerScores[c.key].score,
+            reason: ownerScores[c.key].reason.trim()
+          })),
+          contextDetails: activeContextEntries,
+          summary: reviewSummary.trim(),
+          landlordReply: null
+        };
+
+        // Salvataggio reale anche su Supabase
+        if (supabaseClient) {
+          try {
+            const targetPropObj = isNewPropertyMode
+              ? {
+                  city: newPropCity.trim(),
+                  address_approx: newPropAddress.trim(),
+                  property_type: 'appartamento',
+                  monthly_rent_eur: parseInt(newPropRent, 10) || 750
+                }
+              : (() => {
+                  const found = properties.find((p) => p.id === reviewTargetPropId);
+                  return {
+                    city: found?.city || 'Italia',
+                    address_approx: found?.address || 'Zona verificata',
+                    property_type: 'appartamento',
+                    monthly_rent_eur: found?.rent || 700
+                  };
+                })();
+
+            const { data: savedProp } = await supabaseClient
+              .from('properties')
+              .insert([targetPropObj])
+              .select()
+              .single();
+
+            if (savedProp) {
+              await supabaseClient.from('reviews').insert([
+                {
+                  property_id: savedProp.id,
+                  author_role: 'inquilino_verificato',
+                  landlord_rating: Math.round(ownerAvg),
+                  area_context_rating: contextAvg ? Math.round(contextAvg) : 4,
+                  title: isNewPropertyMode ? newPropTitle.trim() : reviewSummary.trim().slice(0, 70),
+                  pros: OWNER_CRITERIA.map((c) => `${c.label}: ${ownerScores[c.key].reason}`).join(' | '),
+                  cons: reviewSummary.trim()
+                }
+              ]);
+            }
+          } catch (dbErr) {
+            console.warn('Salvataggio Supabase non riuscito, salvato localmente:', dbErr);
+          }
+        }
+
+        if (isNewPropertyMode) {
+          const createdPropId = `prop-${Date.now()}`;
+          const newPropertyCard = {
+            id: createdPropId,
+            landlordId: 'LOC-NEW-01',
+            landlordName: 'Proprietario / Gestore Segnalato',
+            title: newPropTitle.trim(),
+            address: `${newPropAddress.trim()}, ${newPropCity.trim()}`,
+            city: newPropCity.trim(),
+            propertyType: 'Appartamento / Stanza privata',
+            rent: parseInt(newPropRent, 10) || 750,
+            condoFees: parseInt(newPropCondo, 10) || 0,
+            includedUtilities: reviewIncludedUtils,
+            conguaglioBehavior: reviewConguaglio,
+            moldStatus: reviewMoldStatus,
+            moldRoom: reviewMoldRoom || 'Segnalato in recensione',
+            ownerRating: Number(ownerAvg.toFixed(1)),
+            contextRating: contextAvg ? Number(contextAvg.toFixed(1)) : null,
+            reviewsCount: 1,
+            reviews: [newReview]
+          };
+          setProperties([newPropertyCard, ...properties]);
+          setExpandedPropertyId(createdPropId);
+        } else {
+          setProperties((prev) =>
+            prev.map((prop) => {
+              if (prop.id !== reviewTargetPropId) return prop;
+              const updatedReviews = [newReview, ...prop.reviews];
+              const newOwnerOverall =
+                updatedReviews.reduce((acc, r) => acc + r.ownerRating, 0) / updatedReviews.length;
+
+              const ratedContextReviews = updatedReviews.filter((r) => r.contextRating !== null);
+              const newContextOverall =
+                ratedContextReviews.length > 0
+                  ? ratedContextReviews.reduce((acc, r) => acc + r.contextRating, 0) / ratedContextReviews.length
+                  : null;
+
+              return {
+                ...prop,
+                ownerRating: Number(newOwnerOverall.toFixed(1)),
+                contextRating: newContextOverall ? Number(newContextOverall.toFixed(1)) : null,
+                reviewsCount: updatedReviews.length,
+                moldStatus: reviewMoldStatus,
+                moldRoom: reviewMoldRoom || prop.moldRoom,
+                includedUtilities: reviewIncludedUtils,
+                conguaglioBehavior: reviewConguaglio,
+                reviews: updatedReviews
+              };
+            })
+          );
+          setExpandedPropertyId(reviewTargetPropId);
+        }
+
+        setShowReviewWizard(false);
+        setReviewSummary('');
+        setReviewDisclaimerAccepted(false);
+      };
+
+      const handlePublishLandlordReply = (propId, reviewId) => {
+        const draft = replyDrafts[reviewId] || '';
+        const aiCheck = analyzeTextWithAI(draft);
+        if (!draft.trim() || draft.trim().length < 10) {
+          setReplyFeedback({ ...replyFeedback, [reviewId]: 'Scrivi una risposta di almeno 10 caratteri.' });
+          return;
+        }
+        if (!aiCheck.isClean) {
+          setReplyFeedback({ ...replyFeedback, [reviewId]: aiCheck.issues.join(' ') });
+          return;
+        }
+        if (!replyLegalFlags[reviewId]) {
+          setReplyFeedback({ ...replyFeedback, [reviewId]: 'Spunta la clausola di responsabilità prima di pubblicare la replica.' });
+          return;
+        }
+
+        setProperties((prev) =>
+          prev.map((p) => {
+            if (p.id !== propId) return p;
+            return {
+              ...p,
+              reviews: p.reviews.map((r) => (r.id === reviewId ? { ...r, landlordReply: draft.trim() } : r))
+            };
+          })
+        );
+        setReplyDrafts({ ...replyDrafts, [reviewId]: '' });
+        setReplyFeedback({ ...replyFeedback, [reviewId]: '' });
+      };
+
+      const runContractAnalysis = () => {
+        const lower = contractText.toLowerCase();
+        const alerts = [];
+        if (lower.includes('tinteggiare') || lower.includes('ritinteggiare')) {
+          alerts.push({
+            level: 'high',
+            title: 'Clausola Tinteggiatura Obbligatoria a Fine Locazione',
+            explanation:
+              'Secondo la Corte di Cassazione, la clausola che impone all’inquilino di ritinteggiare l’immobile a fine contratto a prescindere dal normale degrado d’uso è nulla (art. 79 L. 392/78).'
+          });
+        }
+        if (lower.includes('straordinario') || lower.includes('caldaia')) {
+          alerts.push({
+            level: 'high',
+            title: 'Manutenzione Straordinaria / Caldaia a carico dell’Inquilino',
+            explanation:
+              'Per legge (art. 1576 c.c.), la sostituzione o riparazione straordinaria della caldaia e degli impianti spetta al proprietario; all’inquilino compete solo la revisione annuale dei fumi.'
+          });
+        }
+        if (alerts.length === 0) {
+          alerts.push({
+            level: 'ok',
+            title: 'Nessuna clausola vessatoria evidente rilevata nel testo inserito',
+            explanation:
+              'Il testo analizzato non contiene le classiche clausole nulle su tinteggiatura obbligatoria o riparazioni straordinarie.'
+          });
+        }
+        setContractAnalysisResult(alerts);
+      };
+
+      const filteredProperties = properties.filter((p) => {
+        const matchesSearch =
+          p.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+          p.address.toLowerCase().includes(searchQuery.toLowerCase()) ||
+          p.city.toLowerCase().includes(searchQuery.toLowerCase());
+        const matchesMold = moldFilter === 'all' || p.moldStatus === moldFilter;
+        const matchesOwnerTab =
+          activeTab !== 'my_properties' || (user?.landlordId && p.landlordId === user.landlordId);
+        return matchesSearch && matchesMold && matchesOwnerTab;
+      });
+
+      // ============================================================================
+      // SCHERMATA DI ACCESSO / LOGIN + 2FA
+      // ============================================================================
+      if (!user) {
+        return (
+          <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-emerald-950 text-slate-900 flex flex-col justify-between p-4 sm:p-6">
+            <div className="max-w-5xl w-full mx-auto flex justify-between items-center">
+              <div className="flex items-center gap-2.5 text-white">
+                <div className="bg-emerald-500 p-2 rounded-xl font-extrabold text-white text-base">
+                  CC
+                </div>
+                <div>
+                  <span className="font-bold text-xl tracking-tight">CasaChiara</span>
+                  <span className="ml-2 text-xs bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded-full border border-emerald-400/30">
+                    Italia
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1 bg-white/10 backdrop-blur px-2 py-1 rounded-lg border border-white/15">
+                <button
+                  onClick={() => setLang('it')}
+                  className={`px-2 py-0.5 text-xs font-semibold rounded ${lang === 'it' ? 'bg-emerald-500 text-white' : 'text-slate-200'}`}
+                >
+                  IT
+                </button>
+                <button
+                  onClick={() => setLang('en')}
+                  className={`px-2 py-0.5 text-xs font-semibold rounded ${lang === 'en' ? 'bg-emerald-500 text-white' : 'text-slate-200'}`}
+                >
+                  EN
+                </button>
+              </div>
+            </div>
+
+            <div className="max-w-lg w-full mx-auto my-8 bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
+              <div className="bg-slate-50 px-6 py-5 border-b border-slate-200">
+                <h1 className="text-xl font-bold text-slate-900">
+                  {authStep === 'role_or_login' ? 'Accedi a CasaChiara' : 'Verifica a Due Passaggi (2FA)'}
+                </h1>
+                <p className="text-sm text-slate-600 mt-1">
+                  {authStep === 'role_or_login'
+                    ? 'Recensioni verificate su proprietari e zone, analisi contratti IA e verbale fotografico.'
+                    : `Abbiamo inviato un codice di sicurezza a 6 cifre a ${emailInput}`}
+                </p>
+              </div>
+
+              {authStep === 'role_or_login' ? (
+                <form onSubmit={handleStartLogin} className="p-6 space-y-4">
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
+                      1. Seleziona il tuo profilo
+                    </label>
+                    <div className="grid grid-cols-2 gap-3">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedRole('tenant')}
+                        className={`p-3 rounded-xl border-2 text-left transition ${
+                          selectedRole === 'tenant'
+                            ? 'border-emerald-600 bg-emerald-50/70'
+                            : 'border-slate-200 hover:border-slate-300'
+                        }`}
+                      >
+                        <div className="font-bold text-sm text-slate-900">👤 Affittuario</div>
+                        <p className="text-xs text-slate-500 mt-1">Cerca casa, recensisci e tutela la caparra</p>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setSelectedRole('landlord')}
+                        className={`p-3 rounded-xl border-2 text-left transition ${
+                          selectedRole === 'landlord'
+                            ? 'border-indigo-600 bg-indigo-50/70'
+                            : 'border-slate-200 hover:border-slate-300'
+                        }`}
+                      >
+                        <div className="font-bold text-sm text-slate-900">🏢 Locatore</div>
+                        <p className="text-xs text-slate-500 mt-1">Gestisci i tuoi immobili e rispondi</p>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedRole('tenant');
+                        setEmailInput('marco.studente@universita.it');
+                        setPasswordInput('Sicura2026!');
+                      }}
+                      className="text-xs bg-emerald-100 text-emerald-800 px-2.5 py-1 rounded-lg font-medium hover:bg-emerald-200"
+                    >
+                      ⚡ Compila Demo Affittuario
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedRole('landlord');
+                        setEmailInput('proprietario@immobiliareticino.it');
+                        setPasswordInput('Locatore2026!');
+                        setLandlordCodeInput('LOC-PV-101');
+                      }}
+                      className="text-xs bg-indigo-100 text-indigo-800 px-2.5 py-1 rounded-lg font-medium hover:bg-indigo-200"
+                    >
+                      ⚡ Compila Demo Locatore
+                    </button>
+                  </div>
+
+                  <div className="space-y-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Indirizzo Email</label>
+                      <input
+                        type="email"
+                        required
+                        value={emailInput}
+                        onChange={(e) => setEmailInput(e.target.value)}
+                        placeholder="nome@email.it"
+                        className="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Password</label>
+                      <input
+                        type="password"
+                        required
+                        value={passwordInput}
+                        onChange={(e) => setPasswordInput(e.target.value)}
+                        placeholder="••••••••"
+                        className="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                      />
+                    </div>
+
+                    {selectedRole === 'landlord' && (
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          Codice Identificativo Immobile / Locatore
+                        </label>
+                        <input
+                          type="text"
+                          value={landlordCodeInput}
+                          onChange={(e) => setLandlordCodeInput(e.target.value)}
+                          className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm bg-slate-50"
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  <label className="flex items-center gap-2 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={rememberMe}
+                      onChange={(e) => setRememberMe(e.target.checked)}
+                      className="rounded text-emerald-600 focus:ring-emerald-500"
+                    />
+                    <span className="text-xs text-slate-600">
+                      Mantieni l’accesso attivo su questo dispositivo
+                    </span>
+                  </label>
+
+                  {authError && (
+                    <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
+                      {authError}
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl text-sm shadow-sm transition"
+                  >
+                    🔐 Continua alla Verifica 2FA
+                  </button>
+
+                  <div className="pt-3 border-t border-slate-200 flex items-center justify-between">
+                    <button
+                      type="button"
+                      onClick={() => setAuthMode(authMode === 'login' ? 'register' : 'login')}
+                      className="text-xs text-emerald-700 font-semibold hover:underline"
+                    >
+                      {authMode === 'login' ? 'Non hai un account? Registrati' : 'Hai già un account? Accedi'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleEnterAsGuest}
+                      className="text-xs text-slate-600 hover:text-slate-900 font-semibold underline"
+                    >
+                      Entra come Ospite (sola lettura) →
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <form onSubmit={handleVerify2FA} className="p-6 space-y-4">
+                  <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 flex items-center justify-between">
+                    <span>
+                      Codice OTP simulato: <strong className="font-mono text-sm">{generatedOtp}</strong>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setOtpInput(generatedOtp)}
+                      className="bg-amber-600 text-white px-2.5 py-1 rounded-lg font-semibold hover:bg-amber-700"
+                    >
+                      Inserisci codice
+                    </button>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Inserisci il codice a 6 cifre
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={6}
+                      required
+                      value={otpInput}
+                      onChange={(e) => setOtpInput(e.target.value)}
+                      placeholder="000000"
+                      className="w-full text-center tracking-[0.4em] font-mono text-lg py-2.5 border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                    />
+                  </div>
+
+                  {authError && (
+                    <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
+                      {authError}
+                    </div>
+                  )}
+
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setAuthStep('role_or_login')}
+                      className="w-1/3 py-2.5 border border-slate-300 rounded-xl text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      ← Indietro
+                    </button>
+                    <button
+                      type="submit"
+                      className="w-2/3 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl text-sm shadow-sm"
+                    >
+                      Verifica ed Entra
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+
+            <p className="text-center text-xs text-slate-400">
+              CasaChiara — Piattaforma indipendente per la trasparenza delle locazioni in Italia
+            </p>
+          </div>
+        );
       }
 
-      const { error: revError } = await db
-        .from('reviews')
-        .insert([{
-          property_id: propData.id,
-          author_role: document.getElementById('author_role').value,
-          landlord_rating: parseInt(document.getElementById('landlord_rating').value, 10),
-          area_context_rating: parseInt(document.getElementById('area_context_rating').value, 10),
-          title: document.getElementById('title').value.trim(),
-          pros: document.getElementById('pros').value.trim() || null,
-          cons: document.getElementById('cons').value.trim() || null
-        }]);
+      // ============================================================================
+      // INTERFACCIA PRINCIPALE DEL SITO
+      // ============================================================================
+      return (
+        <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
+          {/* HEADER SUPERIORE */}
+          <header className="bg-white border-b border-slate-200 sticky top-0 z-30">
+            <div className="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="bg-emerald-600 px-2.5 py-1.5 rounded-xl text-white font-extrabold text-base shadow-sm">
+                  CC
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-lg text-slate-900 leading-none">CasaChiara</span>
+                    <span className="text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-full">
+                      {dbSyncStatus}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 mt-0.5">{t.brandSubtitle}</p>
+                </div>
+              </div>
 
-      if (revError) {
-        msg.className = 'text-xs text-center font-medium text-red-600';
-        msg.textContent = 'Errore salvataggio recensione: ' + revError.message;
-      } else {
-        msg.className = 'text-xs text-center font-medium text-emerald-700';
-        msg.textContent = 'Recensione salvata con successo!';
-        e.target.reset();
-        await caricaRecensioni();
-      }
+              <div className="flex items-center gap-2 flex-wrap">
+                <div className="flex items-center gap-1.5 bg-slate-100 px-3 py-1.5 rounded-xl border border-slate-200 text-xs">
+                  <span
+                    className={`w-2 h-2 rounded-full ${
+                      user.role === 'tenant'
+                        ? 'bg-emerald-500'
+                        : user.role === 'landlord'
+                        ? 'bg-indigo-500'
+                        : 'bg-slate-400'
+                    }`}
+                  />
+                  <span className="font-bold text-slate-800">
+                    {user.role === 'tenant'
+                      ? t.roleTenant
+                      : user.role === 'landlord'
+                      ? `${t.roleLandlord} (${user.landlordId})`
+                      : t.roleGuest}
+                  </span>
+                  {user.verified2FA && (
+                    <span className="text-[10px] bg-emerald-600 text-white px-1.5 py-0.2 rounded font-semibold">
+                      2FA
+                    </span>
+                  )}
+                </div>
 
-      btn.disabled = false;
-      btn.textContent = 'Pubblica su CasaChiara';
-    });
+                {/* Cambio Lingua (IT / EN) */}
+                <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200">
+                  <button
+                    onClick={() => setLang('it')}
+                    className={`px-2 py-0.5 text-xs font-bold rounded-lg transition ${
+                      lang === 'it' ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-500'
+                    }`}
+                  >
+                    IT
+                  </button>
+                  <button
+                    onClick={() => setLang('en')}
+                    className={`px-2 py-0.5 text-xs font-bold rounded-lg transition ${
+                      lang === 'en' ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-500'
+                    }`}
+                  >
+                    EN
+                  </button>
+                </div>
 
-    caricaRecensioni();
+                <button
+                  onClick={handleLogout}
+                  className="text-xs font-semibold text-slate-600 hover:text-red-600 bg-white border border-slate-200 px-3 py-1.5 rounded-xl transition"
+                >
+                  {t.logout}
+                </button>
+              </div>
+            </div>
+
+            {/* BARRA DI NAVIGAZIONE */}
+            <nav className="max-w-6xl mx-auto px-4 pb-2.5 flex gap-2 overflow-x-auto">
+              <button
+                onClick={() => setActiveTab('explore')}
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition ${
+                  activeTab === 'explore'
+                    ? 'bg-emerald-600 text-white shadow-sm'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                }`}
+              >
+                {t.navExplore}
+              </button>
+
+              {user.role === 'landlord' && (
+                <button
+                  onClick={() => setActiveTab('my_properties')}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition ${
+                    activeTab === 'my_properties'
+                      ? 'bg-indigo-600 text-white shadow-sm'
+                      : 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100'
+                  }`}
+                >
+                  {t.navMyProperties}
+                </button>
+              )}
+
+              <button
+                onClick={() => setActiveTab('contract')}
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition ${
+                  activeTab === 'contract'
+                    ? 'bg-emerald-600 text-white shadow-sm'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                }`}
+              >
+                {t.navContract}
+              </button>
+
+              <button
+                onClick={() => setActiveTab('handover')}
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition ${
+                  activeTab === 'handover'
+                    ? 'bg-emerald-600 text-white shadow-sm'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                }`}
+              >
+                {t.navHandover}
+              </button>
+
+              <button
+                onClick={() => setActiveTab('repairs')}
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition ${
+                  activeTab === 'repairs'
+                    ? 'bg-emerald-600 text-white shadow-sm'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                }`}
+              >
+                {t.navRepairs}
+              </button>
+            </nav>
+          </header>
+
+          {/* CONTENUTO CENTRALE */}
+          <main className="max-w-6xl w-full mx-auto px-4 py-6 flex-1">
+            {(activeTab === 'explore' || activeTab === 'my_properties') && (
+              <div className="space-y-6">
+                {/* Barra Ricerca + Filtri + Tasto Nuova Recensione */}
+                <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+                  <div className="flex flex-col md:flex-row gap-3">
+                    <div className="relative flex-1">
+                      <input
+                        type="text"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        placeholder={t.searchPlaceholder}
+                        className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                      />
+                    </div>
+
+                    <select
+                      value={moldFilter}
+                      onChange={(e) => setMoldFilter(e.target.value)}
+                      className="px-3.5 py-2.5 border border-slate-300 rounded-xl text-sm bg-white font-medium text-slate-700"
+                    >
+                      <option value="all">{t.filterMoldAll}</option>
+                      <option value="none">{t.filterMoldNone}</option>
+                      <option value="mild">{t.filterMoldMild}</option>
+                      <option value="severe">{t.filterMoldSevere}</option>
+                    </select>
+
+                    {user.role === 'tenant' && (
+                      <button
+                        onClick={() => setShowReviewWizard(!showReviewWizard)}
+                        className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm rounded-xl shadow-sm transition whitespace-nowrap"
+                      >
+                        {t.addReviewBtn}
+                      </button>
+                    )}
+                  </div>
+
+                  {user.role === 'guest' && (
+                    <div className="text-xs bg-amber-50 text-amber-800 border border-amber-200 px-3 py-2 rounded-xl flex items-center justify-between">
+                      <span>
+                        Stai navigando come <strong>Ospite</strong>: puoi consultare tutte le schede, i doppi punteggi e le analisi contratti. Per scrivere una recensione verificata accedi come Affittuario.
+                      </span>
+                      <button onClick={handleLogout} className="font-bold underline ml-2 whitespace-nowrap">
+                        Accedi ora
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* WIZARD NUOVA RECENSIONE */}
+                {showReviewWizard && user.role === 'tenant' && (
+                  <form
+                    onSubmit={handlePublishReview}
+                    className="bg-white rounded-2xl border-2 border-emerald-500 shadow-lg p-5 sm:p-6 space-y-6"
+                  >
+                    <div className="flex items-start justify-between border-b border-slate-200 pb-4">
+                      <div>
+                        <span className="text-xs font-bold uppercase tracking-wider text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full">
+                          Recensione Verificata & Protetta da IA
+                        </span>
+                        <h2 className="text-lg font-bold text-slate-900 mt-2">
+                          Valuta separatamente Proprietario e Zona/Contesto
+                        </h2>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          Ogni stella assegnata richiede una giustificazione oggettiva. Il sistema IA blocca insulti, diffamazioni e nomi/cognomi di persone fisiche.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowReviewWizard(false)}
+                        className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg font-bold"
+                      >
+                        ✕
+                      </button>
+                    </div>
+
+                    {/* Scelta immobile esistente o nuovo immobile */}
+                    <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-3">
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setIsNewPropertyMode(false)}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-bold ${
+                            !isNewPropertyMode ? 'bg-emerald-600 text-white' : 'bg-white border border-slate-300 text-slate-700'
+                          }`}
+                        >
+                          Scegli immobile già presente
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setIsNewPropertyMode(true)}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-bold ${
+                            isNewPropertyMode ? 'bg-emerald-600 text-white' : 'bg-white border border-slate-300 text-slate-700'
+                          }`}
+                        >
+                          + Inserisci un nuovo immobile
+                        </button>
+                      </div>
+
+                      {isNewPropertyMode ? (
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-1">
+                          <input
+                            type="text"
+                            placeholder="Città (es. Milano, Pavia) *"
+                            value={newPropCity}
+                            onChange={(e) => setNewPropCity(e.target.value)}
+                            className="p-2 border border-slate-300 rounded-lg text-xs bg-white"
+                          />
+                          <input
+                            type="text"
+                            placeholder="Via / Zona indicativa *"
+                            value={newPropAddress}
+                            onChange={(e) => setNewPropAddress(e.target.value)}
+                            className="p-2 border border-slate-300 rounded-lg text-xs bg-white"
+                          />
+                          <input
+                            type="text"
+                            placeholder="Titolo scheda (es. Bilocale luminoso) *"
+                            value={newPropTitle}
+                            onChange={(e) => setNewPropTitle(e.target.value)}
+                            className="p-2 border border-slate-300 rounded-lg text-xs bg-white"
+                          />
+                        </div>
+                      ) : (
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 mb-1">Immobile recensito</label>
+                          <select
+                            value={reviewTargetPropId}
+                            onChange={(e) => setReviewTargetPropId(e.target.value)}
+                            className="w-full p-2 border border-slate-300 rounded-lg text-xs bg-white"
+                          >
+                            {properties.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.title} ({p.city})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2">
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 mb-1">Tipo di contratto</label>
+                          <select
+                            value={reviewContractType}
+                            onChange={(e) => setReviewContractType(e.target.value)}
+                            className="w-full p-2 border border-slate-300 rounded-lg text-xs bg-white"
+                          >
+                            <option>Studenti Universitari</option>
+                            <option>Canone Libero 4+4</option>
+                            <option>Concordato 3+2</option>
+                            <option>Transitorio (1–18 mesi)</option>
+                            <option>Residenza Universitaria / Studentato</option>
+                          </select>
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 mb-1">Occupanti e Periodo</label>
+                          <input
+                            type="text"
+                            value={reviewOccupants}
+                            onChange={(e) => setReviewOccupants(e.target.value)}
+                            placeholder="Es. 2 persone (coppia / coinquilini)"
+                            className="w-full p-2 border border-slate-300 rounded-lg text-xs bg-white"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 mb-1">Stato Muffa & Umidità</label>
+                          <select
+                            value={reviewMoldStatus}
+                            onChange={(e) => setReviewMoldStatus(e.target.value)}
+                            className="w-full p-2 border border-slate-300 rounded-lg text-xs bg-white"
+                          >
+                            <option value="none">🟢 Assente / Casa asciutta</option>
+                            <option value="mild">🟡 Lieve (condensa bagno/angoli)</option>
+                            <option value="severe">🔴 Grave / Infiltrazioni / Pareti fredde</option>
+                          </select>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* PARTE A: 5 VOCI OBBLIGATORIE PROPRIETARIO */}
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between">
+                        <h3 className="text-sm font-bold text-slate-900">
+                          ★ PARTE A (Obbligatoria): Valutazione del Proprietario — 5 Criteri + Giustificazione
+                        </h3>
+                        <span className="text-[11px] font-semibold text-red-600">
+                          * Voto e motivazione obbligatori su ogni voce
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-3">
+                        {OWNER_CRITERIA.map((crit) => {
+                          const current = ownerScores[crit.key];
+                          const aiStatus = analyzeTextWithAI(current.reason, { minChars: 15, requireMinChars: false });
+                          return (
+                            <div
+                              key={crit.key}
+                              className={`p-3.5 rounded-xl border transition ${
+                                !aiStatus.isClean ? 'border-red-400 bg-red-50/50' : 'border-slate-200 bg-white'
+                              }`}
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                                <span className="text-xs font-bold text-slate-800">{crit.label}</span>
+                                <div className="flex items-center gap-1">
+                                  {[1, 2, 3, 4, 5].map((starVal) => (
+                                    <button
+                                      key={starVal}
+                                      type="button"
+                                      onClick={() =>
+                                        setOwnerScores({
+                                          ...ownerScores,
+                                          [crit.key]: { ...current, score: starVal }
+                                        })
+                                      }
+                                      className={`text-xl leading-none px-0.5 hover:scale-110 transition ${
+                                        starVal <= current.score ? 'text-amber-400' : 'text-slate-300'
+                                      }`}
+                                    >
+                                      ★
+                                    </button>
+                                  ))}
+                                  <span className="ml-1.5 text-xs font-bold text-slate-600 w-8">
+                                    {current.score > 0 ? `${current.score}/5` : '—'}
+                                  </span>
+                                </div>
+                              </div>
+
+                              <input
+                                type="text"
+                                value={current.reason}
+                                onChange={(e) =>
+                                  setOwnerScores({
+                                    ...ownerScores,
+                                    [crit.key]: { ...current, reason: e.target.value }
+                                  })
+                                }
+                                placeholder={crit.placeholder}
+                                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                              />
+
+                              {!aiStatus.isClean && (
+                                <div className="mt-2 p-2.5 bg-red-100 border border-red-300 rounded-lg text-xs text-red-900 flex flex-wrap items-center justify-between gap-2">
+                                  <span className="font-medium">⚠️ {aiStatus.issues.join(' ')}</span>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setOwnerScores({
+                                        ...ownerScores,
+                                        [crit.key]: {
+                                          ...current,
+                                          reason: sanitizeTextWithAI(current.reason)
+                                        }
+                                      })
+                                    }
+                                    className="px-2.5 py-1 bg-red-700 text-white rounded-md font-semibold hover:bg-red-800 text-[11px]"
+                                  >
+                                    ✨ Correggi con IA (rimuovi offese/nomi)
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* PARTE B: 4 VOCI FACOLTATIVE CONTESTO & ZONA */}
+                    <div className="space-y-3 pt-2 border-t border-slate-200">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <h3 className="text-sm font-bold text-indigo-950">
+                            📍 PARTE B (Facoltativa): Zona, Servizi & Comodità e Vicinato
+                          </h3>
+                          <p className="text-xs text-slate-500">
+                            Non incide sul voto del proprietario. Se assegni le stelle, inserisci una giustificazione di almeno 15 caratteri senza mai scrivere nomi e cognomi di vicini o terzi (usa solo le iniziali).
+                          </p>
+                        </div>
+                        <span className="text-[11px] font-semibold bg-indigo-50 text-indigo-700 px-2.5 py-1 rounded-full">
+                          Facoltativo
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-3">
+                        {CONTEXT_CRITERIA.map((crit) => {
+                          const current = contextScores[crit.key];
+                          const aiStatus = analyzeTextWithAI(current.reason, {
+                            minChars: 15,
+                            requireMinChars: current.score > 0
+                          });
+                          return (
+                            <div
+                              key={crit.key}
+                              className={`p-3.5 rounded-xl border transition ${
+                                !aiStatus.isClean
+                                  ? 'border-red-400 bg-red-50/50'
+                                  : current.score > 0
+                                  ? 'border-indigo-300 bg-indigo-50/30'
+                                  : 'border-slate-200 bg-slate-50/60'
+                              }`}
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                                <span className="text-xs font-bold text-slate-800">{crit.label}</span>
+                                <div className="flex items-center gap-1">
+                                  {[1, 2, 3, 4, 5].map((starVal) => (
+                                    <button
+                                      key={starVal}
+                                      type="button"
+                                      onClick={() =>
+                                        setContextScores({
+                                          ...contextScores,
+                                          [crit.key]: { ...current, score: starVal }
+                                        })
+                                      }
+                                      className={`text-xl leading-none px-0.5 hover:scale-110 transition ${
+                                        starVal <= current.score ? 'text-indigo-500' : 'text-slate-300'
+                                      }`}
+                                    >
+                                      ★
+                                    </button>
+                                  ))}
+                                  {current.score > 0 ? (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setContextScores({
+                                          ...contextScores,
+                                          [crit.key]: { score: 0, reason: '' }
+                                        })
+                                      }
+                                      className="ml-2 text-[11px] text-slate-500 underline hover:text-red-600"
+                                    >
+                                      Azzera
+                                    </button>
+                                  ) : (
+                                    <span className="ml-1.5 text-[11px] text-slate-400">Non votato</span>
+                                  )}
+                                </div>
+                              </div>
+
+                              <input
+                                type="text"
+                                value={current.reason}
+                                onChange={(e) =>
+                                  setContextScores({
+                                    ...contextScores,
+                                    [crit.key]: { ...current, reason: e.target.value }
+                                  })
+                                }
+                                placeholder={
+                                  current.score > 0
+                                    ? `Giustificazione obbligatoria per ${current.score}★ — ${crit.placeholder}`
+                                    : `Facoltativo: assegna prima le stelle se vuoi valutare questa voce`
+                                }
+                                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                              />
+
+                              {!aiStatus.isClean && (
+                                <div className="mt-2 p-2.5 bg-red-100 border border-red-300 rounded-lg text-xs text-red-900 flex flex-wrap items-center justify-between gap-2">
+                                  <span className="font-medium">⚠️ {aiStatus.issues.join(' ')}</span>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setContextScores({
+                                        ...contextScores,
+                                        [crit.key]: {
+                                          ...current,
+                                          reason: sanitizeTextWithAI(current.reason)
+                                        }
+                                      })
+                                    }
+                                    className="px-2.5 py-1 bg-red-700 text-white rounded-md font-semibold hover:bg-red-800 text-[11px]"
+                                  >
+                                    ✨ Converti nomi in iniziali / Pulisci con IA
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Riepilogo finale + Manleva Legale */}
+                    <div className="space-y-3 pt-2 border-t border-slate-200">
+                      <div>
+                        <label className="block text-xs font-bold text-slate-800 mb-1">
+                          Riepilogo complessivo dell’esperienza (controllato da IA)
+                        </label>
+                        <textarea
+                          rows={2}
+                          value={reviewSummary}
+                          onChange={(e) => setReviewSummary(e.target.value)}
+                          placeholder="Riassumi in modo chiaro e oggettivo i punti di forza e le criticità riscontrate..."
+                          className="w-full p-3 border border-slate-300 rounded-xl text-xs focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                        />
+                      </div>
+
+                      <label className="flex items-start gap-2.5 p-3.5 rounded-xl bg-slate-100 border border-slate-300 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={reviewDisclaimerAccepted}
+                          onChange={(e) => setReviewDisclaimerAccepted(e.target.checked)}
+                          className="mt-0.5 rounded text-emerald-600"
+                        />
+                        <span className="text-xs text-slate-700 leading-relaxed">
+                          <strong>Dichiarazione di Assunzione di Responsabilità e Manleva:</strong> Dichiaro sotto la mia esclusiva responsabilità civile e penale che quanto riportato corrisponde a fatti reali da me vissuti, privo di espressioni diffamatorie o dati identificativi non autorizzati di terzi. Manlevo espressamente <strong>CasaChiara</strong> da ogni responsabilità relativa al contenuto pubblicato nonché da eventuali contestazioni o comportamenti ritorsivi intercorrenti tra locatore e conduttore.
+                        </span>
+                      </label>
+
+                      {reviewSubmitError && (
+                        <div className="p-3 rounded-xl bg-red-50 border border-red-300 text-xs font-semibold text-red-800">
+                          ⚠️ {reviewSubmitError}
+                        </div>
+                      )}
+
+                      <div className="flex justify-end gap-3">
+                        <button
+                          type="button"
+                          onClick={() => setShowReviewWizard(false)}
+                          className="px-4 py-2.5 border border-slate-300 rounded-xl text-xs font-bold text-slate-700"
+                        >
+                          Annulla
+                        </button>
+                        <button
+                          type="submit"
+                          className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-sm"
+                        >
+                          ✓ Pubblica Recensione Verificata
+                        </button>
+                      </div>
+                    </div>
+                  </form>
+                )}
+
+                {/* ELENCO SCHEDE IMMOBILI CON DOPPIA STELLA */}
+                <div className="space-y-4">
+                  {filteredProperties.map((prop) => {
+                    const isExpanded = expandedPropertyId === prop.id;
+                    const canReplyAsOwner =
+                      user.role === 'landlord' && user.landlordId === prop.landlordId;
+
+                    return (
+                      <div
+                        key={prop.id}
+                        className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden transition"
+                      >
+                        <div className="p-5">
+                          <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
+                            <div className="space-y-1.5">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-[11px] font-bold uppercase tracking-wide px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700">
+                                  {prop.propertyType}
+                                </span>
+                                <span className="text-xs text-slate-500">
+                                  📍 {prop.address}
+                                </span>
+                              </div>
+
+                              <h3 className="text-lg font-bold text-slate-900">{prop.title}</h3>
+
+                              <div className="flex flex-wrap items-center gap-2 pt-1">
+                                <span className="text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 px-2.5 py-1 rounded-lg">
+                                  💶 {prop.rent}€/mese{' '}
+                                  {prop.condoFees > 0 ? `+ ${prop.condoFees}€ cond.` : '(tutto incluso)'}
+                                </span>
+
+                                {prop.includedUtilities?.length > 0 && (
+                                  <span className="text-xs font-medium bg-sky-50 text-sky-800 border border-sky-200 px-2.5 py-1 rounded-lg">
+                                    💧 Nel condominio: {prop.includedUtilities.join(', ')}
+                                  </span>
+                                )}
+
+                                <span
+                                  className={`text-xs font-semibold px-2.5 py-1 rounded-lg border ${
+                                    prop.conguaglioBehavior.includes('extra')
+                                      ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                      : 'bg-slate-50 text-slate-700 border-slate-200'
+                                  }`}
+                                >
+                                  📄 Conguaglio: {prop.conguaglioBehavior}
+                                </span>
+
+                                <span
+                                  className={`text-xs font-bold px-2.5 py-1 rounded-lg border ${
+                                    prop.moldStatus === 'none'
+                                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                      : prop.moldStatus === 'mild'
+                                      ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                      : 'bg-red-50 text-red-700 border-red-200'
+                                  }`}
+                                >
+                                  {prop.moldStatus === 'none'
+                                    ? '🟢 No Muffa'
+                                    : prop.moldStatus === 'mild'
+                                    ? `🟡 Condensa lieve (${prop.moldRoom})`
+                                    : `🔴 Muffa grave (${prop.moldRoom})`}
+                                </span>
+                              </div>
+                            </div>
+
+                            {/* BOX DOPPIA STELLA */}
+                            <div className="flex flex-wrap sm:flex-nowrap items-stretch gap-2.5 shrink-0">
+                              <div className="bg-amber-50/80 border border-amber-200 rounded-xl px-3.5 py-2.5 flex flex-col justify-between min-w-[148px]">
+                                <span className="text-[11px] font-bold uppercase tracking-wider text-amber-900">
+                                  👤 {t.ownerScoreLabel}
+                                </span>
+                                <div className="mt-1">
+                                  <StarDisplay rating={prop.ownerRating} size={15} />
+                                </div>
+                                <span className="text-[10px] text-amber-800 mt-0.5">
+                                  5 criteri verificati ({prop.reviewsCount})
+                                </span>
+                              </div>
+
+                              <div className="bg-indigo-50/70 border border-indigo-200 rounded-xl px-3.5 py-2.5 flex flex-col justify-between min-w-[148px]">
+                                <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-900">
+                                  📍 {t.contextScoreLabel}
+                                </span>
+                                <div className="mt-1">
+                                  {prop.contextRating !== null ? (
+                                    <StarDisplay rating={prop.contextRating} size={15} />
+                                  ) : (
+                                    <span className="text-xs font-bold text-indigo-400">
+                                      {t.notRated} (non valutato)
+                                    </span>
+                                  )}
+                                </div>
+                                <span className="text-[10px] text-indigo-700 mt-0.5">
+                                  Quartiere, servizi, vicini & rete
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between">
+                            <span className="text-xs text-slate-500">
+                              Gestore/Proprietario: <strong className="text-slate-700">{prop.landlordName}</strong>
+                            </span>
+                            <button
+                              onClick={() => setExpandedPropertyId(isExpanded ? null : prop.id)}
+                              className="text-xs font-bold text-emerald-700 hover:text-emerald-800"
+                            >
+                              {isExpanded
+                                ? '▲ Nascondi dettagli e giustificazioni'
+                                : `▼ Leggi le ${prop.reviews.length} recensioni e motivazioni stelle`}
+                            </button>
+                          </div>
+                        </div>
+
+                        {isExpanded && (
+                          <div className="bg-slate-50 border-t border-slate-200 p-5 space-y-4">
+                            {prop.reviews.map((rev) => (
+                              <div
+                                key={rev.id}
+                                className="bg-white rounded-xl border border-slate-200 p-4 space-y-4 shadow-sm"
+                              >
+                                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                                  <div>
+                                    <div className="font-bold text-sm text-slate-900">{rev.author}</div>
+                                    <div className="text-xs text-slate-500">
+                                      Periodo: {rev.period} • Contratto: {rev.contractType} • Nucleo: {rev.occupants}
+                                    </div>
+                                  </div>
+
+                                  <div className="flex items-center gap-3">
+                                    <div className="text-right">
+                                      <div className="text-[10px] font-bold uppercase text-amber-800">
+                                        Proprietario
+                                      </div>
+                                      <StarDisplay rating={rev.ownerRating} size={14} />
+                                    </div>
+                                    <div className="text-right pl-3 border-l border-slate-200">
+                                      <div className="text-[10px] font-bold uppercase text-indigo-800">
+                                        Zona & Contesto
+                                      </div>
+                                      {rev.contextRating !== null ? (
+                                        <StarDisplay rating={rev.contextRating} size={14} />
+                                      ) : (
+                                        <span className="text-xs text-slate-400 font-medium">N.D.</span>
+                                      )}
+                                    </div>
+                                  </div>
+                                </div>
+
+                                <p className="text-sm text-slate-800 font-medium">“{rev.summary}”</p>
+
+                                <div>
+                                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
+                                    Dettaglio e Giustificazioni Voto Proprietario
+                                  </h4>
+                                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                                    {rev.ownerDetails.map((d, idx) => (
+                                      <div
+                                        key={idx}
+                                        className="p-2.5 rounded-lg bg-amber-50/40 border border-amber-100 text-xs"
+                                      >
+                                        <div className="flex items-center justify-between font-bold text-slate-800 mb-1">
+                                          <span>{d.label}</span>
+                                          <span className="text-amber-700">{d.score}/5 ★</span>
+                                        </div>
+                                        <p className="text-slate-600 leading-relaxed">{d.reason}</p>
+                                      </div>
+                                    ))}
+                                  </div>
+                                </div>
+
+                                {rev.contextDetails && rev.contextDetails.length > 0 && (
+                                  <div>
+                                    <h4 className="text-xs font-bold uppercase tracking-wider text-indigo-700 mb-2">
+                                      Note Facoltative su Quartiere, Servizi & Comodità, Vicinato e Connessione
+                                    </h4>
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                                      {rev.contextDetails.map((c, idx) => (
+                                        <div
+                                          key={idx}
+                                          className="p-2.5 rounded-lg bg-indigo-50/40 border border-indigo-100 text-xs"
+                                        >
+                                          <div className="flex items-center justify-between font-bold text-indigo-950 mb-1">
+                                            <span>{c.label}</span>
+                                            <span className="text-indigo-700">{c.score}/5 ★</span>
+                                          </div>
+                                          <p className="text-slate-600 leading-relaxed">{c.reason}</p>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  </div>
+                                )}
+
+                                {rev.landlordReply ? (
+                                  <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-200 text-xs">
+                                    <div className="font-bold text-indigo-900 mb-1">
+                                      🏢 Risposta ufficiale del Proprietario / Gestore:
+                                    </div>
+                                    <p className="text-indigo-950">{rev.landlordReply}</p>
+                                  </div>
+                                ) : (
+                                  canReplyAsOwner && (
+                                    <div className="p-3.5 rounded-xl bg-indigo-50/60 border border-indigo-200 space-y-2.5">
+                                      <div className="text-xs font-bold text-indigo-950">
+                                        Pubblica la tua replica ufficiale (soggetta a filtro IA anti-offese e privacy)
+                                      </div>
+                                      <textarea
+                                        rows={2}
+                                        value={replyDrafts[rev.id] || ''}
+                                        onChange={(e) =>
+                                          setReplyDrafts({ ...replyDrafts, [rev.id]: e.target.value })
+                                        }
+                                        placeholder="Rispondi in modo professionale ai punti segnalati dall'inquilino..."
+                                        className="w-full p-2.5 border border-indigo-300 rounded-lg text-xs bg-white"
+                                      />
+                                      <label className="flex items-start gap-2 text-[11px] text-slate-700 cursor-pointer">
+                                        <input
+                                          type="checkbox"
+                                          checked={!!replyLegalFlags[rev.id]}
+                                          onChange={(e) =>
+                                            setReplyLegalFlags({
+                                              ...replyLegalFlags,
+                                              [rev.id]: e.target.checked
+                                            })
+                                          }
+                                          className="mt-0.5"
+                                        />
+                                        <span>
+                                          Confermo di assumermi la piena responsabilità legale di questa replica e manlevo CasaChiara da ogni controversia tra le parti.
+                                        </span>
+                                      </label>
+                                      {replyFeedback[rev.id] && (
+                                        <p className="text-xs text-red-700 font-semibold">
+                                          {replyFeedback[rev.id]}
+                                        </p>
+                                      )}
+                                      <button
+                                        type="button"
+                                        onClick={() => handlePublishLandlordReply(prop.id, rev.id)}
+                                        className="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold"
+                                      >
+                                        Pubblica Replica Ufficiale
+                                      </button>
+                                    </div>
+                                  )
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* SEZIONE 2: ANALIZZATORE CONTRATTI IA */}
+            {activeTab === 'contract' && (
+              <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4 shadow-sm">
+                <div>
+                  <h2 className="text-lg font-bold text-slate-900">
+                    📄 Controllo Clausole Contratto d’Affitto con IA
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-1">
+                    Incolla gli articoli dubbi del contratto prima di firmare: l’IA individua clausole nulle su tinteggiatura, caparra e manutenzioni straordinarie.
+                  </p>
+                </div>
+
+                <textarea
+                  rows={5}
+                  value={contractText}
+                  onChange={(e) => setContractText(e.target.value)}
+                  className="w-full p-3.5 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                />
+
+                <button
+                  onClick={runContractAnalysis}
+                  className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm rounded-xl"
+                >
+                  ✨ Analizza Clausole adesso
+                </button>
+
+                {contractAnalysisResult && (
+                  <div className="space-y-3 pt-2">
+                    {contractAnalysisResult.map((item, i) => (
+                      <div
+                        key={i}
+                        className={`p-4 rounded-xl border ${
+                          item.level === 'high'
+                            ? 'bg-red-50 border-red-200 text-red-950'
+                            : 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                        }`}
+                      >
+                        <div className="font-bold text-sm">
+                          {item.level === 'high' ? '⚠️ ' : '✅ '}
+                          {item.title}
+                        </div>
+                        <p className="text-xs mt-1 leading-relaxed">{item.explanation}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="pt-3 border-t border-slate-100">
+                  <button
+                    onClick={() => setActiveTab('explore')}
+                    className="text-xs font-bold text-emerald-700 hover:underline"
+                  >
+                    ← Torna alla ricerca delle case
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* SEZIONE 3: VERBALE DI CONSEGNA SALVA-CAPARRA */}
+            {activeTab === 'handover' && (
+              <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-5 shadow-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-lg font-bold text-slate-900">
+                      📸 Verbale di Consegna Salva-Caparra (Check-in / Check-out)
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      Registra letture contatori, mazzi di chiavi e stato di muri/vernice fresca stanza per stanza.
+                    </p>
+                  </div>
+                  {user.role === 'guest' && (
+                    <span className="text-xs bg-amber-50 text-amber-800 border border-amber-200 px-3 py-1.5 rounded-xl font-medium">
+                      Modalità Ospite: registrati per archiviare nel tempo il verbale
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">⚡ Contatore Luce</label>
+                    <input
+                      type="text"
+                      value={handoverMeters.electricity}
+                      onChange={(e) => setHandoverMeters({ ...handoverMeters, electricity: e.target.value })}
+                      className="w-full p-2 border border-slate-300 rounded-lg text-xs bg-white font-semibold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">🔥 Contatore Gas</label>
+                    <input
+                      type="text"
+                      value={handoverMeters.gas}
+                      onChange={(e) => setHandoverMeters({ ...handoverMeters, gas: e.target.value })}
+                      className="w-full p-2 border border-slate-300 rounded-lg text-xs bg-white font-semibold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">💧 Contatore Acqua</label>
+                    <input
+                      type="text"
+                      value={handoverMeters.water}
+                      onChange={(e) => setHandoverMeters({ ...handoverMeters, water: e.target.value })}
+                      className="w-full p-2 border border-slate-300 rounded-lg text-xs bg-white font-semibold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 mb-1">🔑 Chiavi Consegnate</label>
+                    <input
+                      type="text"
+                      value={handoverMeters.keysCount}
+                      onChange={(e) => setHandoverMeters({ ...handoverMeters, keysCount: e.target.value })}
+                      className="w-full p-2 border border-slate-300 rounded-lg text-xs bg-white font-semibold"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-3">
+                  {handoverRooms.map((room, index) => (
+                    <div
+                      key={room.id}
+                      className="p-4 rounded-xl border border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-3"
+                    >
+                      <div className="space-y-1 flex-1">
+                        <div className="font-bold text-sm text-slate-900">{room.name}</div>
+                        <input
+                          type="text"
+                          value={room.notes}
+                          onChange={(e) => {
+                            const copy = [...handoverRooms];
+                            copy[index].notes = e.target.value;
+                            setHandoverRooms(copy);
+                          }}
+                          className="w-full p-2 border border-slate-200 rounded-lg text-xs"
+                        />
+                      </div>
+                      <div className="shrink-0">
+                        <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                          Controllo Muri & Muffa
+                        </label>
+                        <select
+                          value={room.wallsStatus}
+                          onChange={(e) => {
+                            const copy = [...handoverRooms];
+                            copy[index].wallsStatus = e.target.value;
+                            setHandoverRooms(copy);
+                          }}
+                          className="p-2 border border-slate-300 rounded-lg text-xs font-semibold bg-white"
+                        >
+                          <option value="clean">🟢 Muro asciutto e pulito</option>
+                          <option value="fresh_paint">🟡 Vernice fresca sospetta su macchie</option>
+                          <option value="mold">🔴 Muffa o aloni già presenti</option>
+                        </select>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+                  <button
+                    onClick={() => setActiveTab('explore')}
+                    className="text-xs font-bold text-emerald-700 hover:underline"
+                  >
+                    ← Torna alla ricerca delle case
+                  </button>
+                  <button
+                    onClick={() => setHandoverSavedBanner(true)}
+                    className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-sm"
+                  >
+                    Salva e Genera Riepilogo Verbale
+                  </button>
+                </div>
+
+                {handoverSavedBanner && (
+                  <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-900 font-medium">
+                    ✓ Verbale aggiornato con contatori ({handoverMeters.electricity}, {handoverMeters.gas}, {handoverMeters.water}) e stato muri!
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* SEZIONE 4: GUIDA RIPARAZIONI & TEST MUFFA */}
+            {activeTab === 'repairs' && (
+              <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-5 shadow-sm">
+                <div>
+                  <h2 className="text-lg font-bold text-slate-900">
+                    🛠️ Test Interattivo: Muffa in casa — Spetta al Proprietario o all’Inquilino?
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-1">
+                    Rispondi alle 3 domande tecniche per capire l’origine del problema secondo la giurisprudenza italiana.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                    <label className="block text-xs font-bold text-slate-800">
+                      1. Dove compare principalmente la muffa?
+                    </label>
+                    <select
+                      value={moldQ1}
+                      onChange={(e) => setMoldQ1(e.target.value)}
+                      className="w-full p-2 border border-slate-300 rounded-lg text-xs bg-white"
+                    >
+                      <option value="external_wall">Pareti perimetrali esterne / soffitto / dietro armadi</option>
+                      <option value="bathroom_only">Solo intorno al box doccia o finestra bagno</option>
+                    </select>
+                  </div>
+
+                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                    <label className="block text-xs font-bold text-slate-800">
+                      2. Com’è l’intonaco al tatto?
+                    </label>
+                    <select
+                      value={moldQ2}
+                      onChange={(e) => setMoldQ2(e.target.value)}
+                      className="w-full p-2 border border-slate-300 rounded-lg text-xs bg-white"
+                    >
+                      <option value="wet_peeling">Muro umido, freddo o con vernice che si sfoglia</option>
+                      <option value="dry_wall">Muro asciutto, solo puntini neri superficiali</option>
+                    </select>
+                  </div>
+
+                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                    <label className="block text-xs font-bold text-slate-800">
+                      3. Ricambio d’aria quotidiano
+                    </label>
+                    <select
+                      value={moldQ3}
+                      onChange={(e) => setMoldQ3(e.target.value)}
+                      className="w-full p-2 border border-slate-300 rounded-lg text-xs bg-white"
+                    >
+                      <option value="condensation">Arieggio regolarmente ma il muro resta gelido</option>
+                      <option value="low_air">Stendo panni in casa e apro poco le finestre</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 space-y-2">
+                  <div className="font-bold text-sm text-amber-950">
+                    {moldQ1 === 'external_wall' || moldQ2 === 'wet_peeling'
+                      ? '🏛️ Esito probabile: Responsabilità del Proprietario (Difetto strutturale / Ponte termico)'
+                      : '🪟 Esito probabile: Condensa da uso quotidiano (Manutenzione ordinaria Inquilino)'}
+                  </div>
+                  <p className="text-xs text-amber-900 leading-relaxed">
+                    {moldQ1 === 'external_wall' || moldQ2 === 'wet_peeling'
+                      ? 'Quando la muffa si forma su pareti esterne non isolate (ponte termico) o in presenza di infiltrazioni/intonaco sfogliato, il risanamento spetta al locatore (art. 1575 c.c.).'
+                      : 'Se il muro è asciutto e la muffa è limitata a piccole zone di vapore in bagno/cucina senza difetti dell’edificio, spetta all’inquilino trattare la superficie e arieggiare.'}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setModalFormSent(false);
+                      setActiveFooterModal('owner_search');
+                    }}
+                    className="mt-1 inline-block text-xs font-bold text-amber-950 underline"
+                  >
+                    🔧 Contatta una ditta anti-muffa o un imbianchino nella tua provincia →
+                  </button>
+                </div>
+              </div>
+            )}
+          </main>
+
+          {/* FOOTER BIDIREZIONALE */}
+          <footer className="bg-slate-900 text-slate-200 border-t border-slate-800 mt-10">
+            <div className="max-w-6xl mx-auto px-4 py-8 space-y-6">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="p-5 rounded-2xl bg-slate-800/90 border border-slate-700 flex flex-col justify-between gap-4">
+                  <div>
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-400">
+                      Per Proprietari & Gestori
+                    </span>
+                    <h3 className="text-base font-bold text-white mt-1">{t.ownerFooterTitle}</h3>
+                    <p className="text-xs text-slate-300 mt-1.5 leading-relaxed">{t.ownerFooterDesc}</p>
+                  </div>
+                  <div>
+                    <button
+                      onClick={() => {
+                        setModalFormSent(false);
+                        setActiveFooterModal('owner_search');
+                      }}
+                      className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl transition"
+                    >
+                      🔧 {t.ownerFooterCta}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="p-5 rounded-2xl bg-slate-800/90 border border-slate-700 flex flex-col justify-between gap-4">
+                  <div>
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-amber-400">
+                      Rete Partner Italia
+                    </span>
+                    <h3 className="text-base font-bold text-white mt-1">{t.proFooterTitle}</h3>
+                    <p className="text-xs text-slate-300 mt-1.5 leading-relaxed">{t.proFooterDesc}</p>
+                  </div>
+                  <div>
+                    <button
+                      onClick={() => {
+                        setModalFormSent(false);
+                        setActiveFooterModal('pro_apply');
+                      }}
+                      className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold rounded-xl transition"
+                    >
+                      🏆 {t.proFooterCta}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="text-center text-xs text-slate-400 pt-2 border-t border-slate-800">
+                CasaChiara Italia — Recensioni verificate con controllo preventivo IA anti-diffamazione e tutela privacy
+              </div>
+            </div>
+          </footer>
+
+          {/* MODALE RAPIDO PROPRIETARI / ARTIGIANI */}
+          {activeFooterModal && (
+            <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+              <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl">
+                <div className="flex items-center justify-between">
+                  <h3 className="font-bold text-base text-slate-900">
+                    {activeFooterModal === 'owner_search'
+                      ? 'Trova un Professionista nella tua Provincia'
+                      : 'Candidati come Professionista / Artigiano Partner'}
+                  </h3>
+                  <button
+                    onClick={() => setActiveFooterModal(null)}
+                    className="text-slate-400 hover:text-slate-700 font-bold"
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                {modalFormSent ? (
+                  <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 space-y-2">
+                    <div className="font-bold text-sm">✓ Richiesta registrata con successo!</div>
+                    <p>
+                      Ti metteremo in contatto entro 24 ore con i profili verificati nella provincia selezionata.
+                    </p>
+                    <button
+                      onClick={() => setActiveFooterModal(null)}
+                      className="mt-2 px-4 py-2 bg-emerald-600 text-white rounded-lg font-bold"
+                    >
+                      Chiudi
+                    </button>
+                  </div>
+                ) : (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      setModalFormSent(true);
+                    }}
+                    className="space-y-3"
+                  >
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        Categoria di intervento
+                      </label>
+                      <select className="w-full p-2.5 border border-slate-300 rounded-xl text-xs bg-white">
+                        <option>Idraulico / Caldaie</option>
+                        <option>Imbianchino / Trattamenti Anti-Muffa</option>
+                        <option>Elettricista / Impianti</option>
+                        <option>Falegname / Serramenti</option>
+                        <option>Impresa di Pulizie / Traslochi</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        Provincia o CAP
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="Es. PV, MI, BO, RM, TO..."
+                        className="w-full p-2.5 border border-slate-300 rounded-xl text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        Email o Telefono di contatto
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="nome@email.it oppure 333..."
+                        className="w-full p-2.5 border border-slate-300 rounded-xl text-xs"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl"
+                    >
+                      Invia Richiesta
+                    </button>
+                  </form>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
   </script>
 </body>
 </html>
