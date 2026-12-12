@@ -16,6 +16,8 @@
   <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
   <!-- PDF.js per lettura automatica dei file PDF dei contratti -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <!-- jsPDF per generazione e scaricamento reale del PDF del Verbale Fotografico -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <!-- Supabase JS Client -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
@@ -70,15 +72,58 @@
       return `${prefix}-${hexPart}`;
     }
 
+    // --- HELPER MATCHING ESATTO INDIRIZZO (VIA + NUMERO CIVICO + CITTÀ) ---
+    function normalizeAddrPart(str) {
+      return (str || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    }
+
+    function splitStreetAndCivic(fullAddr) {
+      const cleaned = (fullAddr || '').trim();
+      const match = cleaned.match(/^(.*?)[,\s]+(\d+[a-zA-Z\/]*)$/);
+      if (match) {
+        return { street: normalizeAddrPart(match[1]), civic: normalizeAddrPart(match[2]) };
+      }
+      return { street: normalizeAddrPart(cleaned), civic: '' };
+    }
+
+    // --- CALCOLO AUTOMATICO BADGE "BUON LOCATORE" ---
+    function evaluateGoodLandlordBadge(prop) {
+      const revs = prop.reviews || [];
+      if (revs.length < 2) {
+        return {
+          qualified: false,
+          progress: revs.length === 1 ? 50 : 15,
+          label: 'In valutazione',
+          detail: `Servono almeno 2 recensioni verificate (attuali: ${revs.length}/2) con media ≥ 4.2 e zero contestazioni caparra.`
+        };
+      }
+      const avgOwner = revs.reduce((acc, r) => acc + Number(r.ownerRating || 0), 0) / revs.length;
+      const noDepositIssues = revs.every((r) => {
+        const dep = (r.ownerDetails || []).find((d) => d.label.toLowerCase().includes('caparra'));
+        return !dep || dep.score >= 4;
+      });
+      const noConguaglioIssues = !(prop.conguaglioBehavior || '').toLowerCase().includes('extra');
+      const qualified = avgOwner >= 4.2 && noDepositIssues && noConguaglioIssues;
+      return {
+        qualified,
+        progress: qualified ? 100 : 75,
+        label: qualified ? 'Buon Locatore Certificato' : 'Quasi idoneo',
+        detail: qualified
+          ? `Certificato: ${revs.length} recensioni verificate, media proprietario ${avgOwner.toFixed(1)}/5, spese chiare e caparra corretta.`
+          : `Media attuale ${avgOwner.toFixed(1)}/5 (richiesto ≥ 4.2/5, spese trasparenti e caparra senza contestazioni).`
+      };
+    }
+
     // --- DIZIONARIO BILINGUE (IT / EN) ---
     const TRANSLATIONS = {
       it: {
         brandSubtitle: 'Trasparenza negli affitti in tutta Italia',
         navExplore: '1. Cerca Case & Recensioni',
-        navContract: '2. Analizza Contratto IA (PDF)',
-        navHandover: '3. Verbale con Foto',
+        navContract: '2. Analizza Contratto IA (PRO)',
+        navHandover: '3. Verbale con Foto (PRO)',
         navRepairs: '4. Riparazioni & Test Muffa',
-        navMyProperties: '5. I Miei Immobili',
+        navTechnicians: '5. Tecnici per CAP',
+        navMyProperties: '6. I Miei Immobili',
         roleTenant: 'Affittuario',
         roleLandlord: 'Locatore',
         roleGuest: 'Ospite',
@@ -89,19 +134,20 @@
         addReviewBtn: '+ Scrivi Recensione Verificata',
         searchPlaceholder: 'Cerca per città, via, CAP o parola chiave (es. Pavia, Milano, Bologna)...',
         ownerFooterTitle: 'Sei un proprietario di casa e non sai a chi appoggiarti per le manutenzioni?',
-        ownerFooterDesc: 'Contatta idraulici, elettricisti, imbianchini, falegnami e ditte anti-muffa verificati nella tua provincia.',
-        ownerFooterCta: 'Trova un tecnico nella tua provincia',
+        ownerFooterDesc: 'Inserisci il tuo CAP e contatta subito idraulici, elettricisti, tecnici tapparelle e ditte anti-muffa.',
+        ownerFooterCta: 'Cerca un tecnico per CAP',
         proFooterTitle: 'Sei un professionista o un artigiano in cerca di espansione?',
-        proFooterDesc: 'Ti mettiamo in contatto diretto con proprietari di casa e inquilini nella tua provincia che cercano interventi rapidi.',
+        proFooterDesc: 'Inserisci azienda, professione, telefono, email e CAP serviti per ricevere richieste dirette.',
         proFooterCta: 'Candidati come Partner di Zona'
       },
       en: {
         brandSubtitle: 'Rental transparency across Italy',
         navExplore: '1. Search Homes & Reviews',
-        navContract: '2. AI Contract Check (PDF)',
-        navHandover: '3. Photo Handover Report',
+        navContract: '2. AI Contract Check (PRO)',
+        navHandover: '3. Photo Handover Report (PRO)',
         navRepairs: '4. Repairs & Mold Test',
-        navMyProperties: '5. My Properties',
+        navTechnicians: '5. Technicians by ZIP',
+        navMyProperties: '6. My Properties',
         roleTenant: 'Tenant',
         roleLandlord: 'Landlord',
         roleGuest: 'Guest',
@@ -112,10 +158,10 @@
         addReviewBtn: '+ Write Verified Review',
         searchPlaceholder: 'Search by city, street, ZIP or keyword (e.g. Pavia, Milan, Bologna)...',
         ownerFooterTitle: 'Are you a homeowner looking for reliable maintenance professionals?',
-        ownerFooterDesc: 'Connect with verified plumbers, electricians, painters, carpenters and mold specialists in your province.',
-        ownerFooterCta: 'Find a technician in your province',
+        ownerFooterDesc: 'Enter your ZIP code to view plumbers, electricians, shutter technicians and mold specialists.',
+        ownerFooterCta: 'Search technicians by ZIP',
         proFooterTitle: 'Are you a tradesperson or professional looking to grow?',
-        proFooterDesc: 'We connect you directly with landlords and tenants in your province needing fast maintenance work.',
+        proFooterDesc: 'Register your company, trade, phone, email and covered ZIP codes.',
         proFooterCta: 'Apply as Local Partner'
       }
     };
@@ -297,6 +343,55 @@
       { category: 'Pareti & Tinteggiatura', item: 'Muffa da ponte termico / infiltrazioni esterne', payer: 'Locatore', lawRef: 'Art. 1575 c.c.', note: 'Difetto strutturale di isolamento o impermeabilizzazione dell’edificio.' }
     ];
 
+    // --- ELENCO PROFESSIONISTI PER CAP (PUNTI 1 & 2) ---
+    const INITIAL_TECHNICIANS = [
+      {
+        id: 'tech-1',
+        companyName: 'Idraulica & Termotecnica Pavese Srl',
+        profession: 'Idraulico',
+        phone: '+39 333 4819201',
+        email: 'interventi@idraulicapavese.it',
+        caps: ['27100', '27010', '27020'],
+        featured: true
+      },
+      {
+        id: 'tech-2',
+        companyName: 'ElettroService Pavia 24h',
+        profession: 'Elettricista',
+        phone: '+39 347 9021144',
+        email: 'info@elettroservicepavia.it',
+        caps: ['27100', '27058'],
+        featured: false
+      },
+      {
+        id: 'tech-3',
+        companyName: 'Tapparelle & Serramenti Ticino',
+        profession: 'Tapparelle e Infissi',
+        phone: '+39 320 6654321',
+        email: 'assistenza@tapparelleticino.it',
+        caps: ['27100', '20121'],
+        featured: false
+      },
+      {
+        id: 'tech-4',
+        companyName: 'Clima & Caldaie Milano Centro',
+        profession: 'Caldaista / Climatizzazione',
+        phone: '+39 02 8945120',
+        email: 'service@climamilano.it',
+        caps: ['20121', '20122', '20123'],
+        featured: true
+      },
+      {
+        id: 'tech-5',
+        companyName: 'Pronto Fabbro & Antimuffa Lodi',
+        profession: 'Imbianchino / Antimuffa',
+        phone: '+39 338 7741290',
+        email: 'pronto@antimuffalodi.it',
+        caps: ['26900', '27100'],
+        featured: false
+      }
+    ];
+
     // --- DATI INIZIALI DI ESEMPIO ---
     const INITIAL_PROPERTIES = [
       {
@@ -305,6 +400,9 @@
         landlordName: 'Locatore Verificato (Codice LOC-4A9F21B0)',
         title: 'Bilocale ristrutturato vicino Policlinico e Facoltà Scientifiche',
         address: 'Via Ferrata 14, Pavia (PV)',
+        street: 'Via Ferrata',
+        civic: '14',
+        cap: '27100',
         city: 'Pavia',
         propertyType: 'Appartamento / Stanza privata',
         rent: 680,
@@ -318,7 +416,7 @@
         conguaglioBehavior: 'Trasparente con pezze giustificative',
         ownerRating: 4.8,
         contextRating: 4.5,
-        reviewsCount: 1,
+        reviewsCount: 2,
         reviews: [
           {
             id: 'rev-101',
@@ -353,15 +451,47 @@
             ],
             summary: 'Esperienza molto positiva per due anni. Casa calda d’inverno e zero umidità.',
             landlordReply: 'Grazie! È stato un piacere avervi come inquiline, avete lasciato l’appartamento in condizioni impeccabili.'
+          },
+          {
+            id: 'rev-101b',
+            authorCode: 'AFF-4E81A2C9',
+            authorEmail: 'simone.demo@universita.it',
+            stillLivingHere: false,
+            period: 'Set 2022 – Lug 2024',
+            contractType: 'Studenti Universitari',
+            occupants: '2 persone (coinquilini / studenti)',
+            utilitiesSplit: {
+              acqua: 'Condominiale',
+              riscaldamento: 'Condominiale',
+              luce: 'Autonoma (intestata)',
+              tari: 'Autonoma (intestata)'
+            },
+            ownerRating: 4.8,
+            contextRating: 4.5,
+            photos: [],
+            ownerDetails: [
+              { label: 'Velocità intervento manutenzione', score: 5, reason: 'Rubinetto cucina sostituito in meno di 24 ore dalla segnalazione.' },
+              { label: 'Coerenza annuncio / realtà', score: 5, reason: 'Appartamento fedele alla descrizione e ben arredato.' },
+              { label: 'Comunicazione e disponibilità', score: 5, reason: 'Comunicazione chiara e sempre rispettosa della privacy.' },
+              { label: 'Trasparenza spese e conguagli', score: 5, reason: 'Tutte le ricevute del condominio consegnate puntualmente.' },
+              { label: 'Assenza muffa, umidità e isolamento termico', score: 4, reason: 'Buon isolamento termico, zero problemi di muffa.' },
+              { label: 'Restituzione caparra (a fine locazione)', score: 5, reason: 'Caparra restituita integralmente tramite bonifico immediato.' }
+            ],
+            contextDetails: [],
+            summary: 'Due anni senza alcun problema, proprietario serio e puntuale.',
+            landlordReply: null
           }
         ]
       },
       {
         id: 'prop-2',
         landlordId: 'UNCLAIMED',
-        landlordName: 'Proprietario non ancora registrato (in attesa di verifica)',
+        landlordName: 'Proprietario non ancora registrato',
         title: 'Trilocale luminoso in palazzo d’epoca con cortile interno',
         address: 'Viale Matteotti 42, Pavia (PV)',
+        street: 'Viale Matteotti',
+        civic: '42',
+        cap: '27100',
         city: 'Pavia',
         propertyType: 'Appartamento / Stanza privata',
         rent: 850,
@@ -437,7 +567,7 @@
       );
     }
 
-    // --- ERROR BOUNDARY DI SICUREZZA PER EVITARE SCHERMATE BIANCHE ---
+    // --- ERROR BOUNDARY ---
     class ErrorBoundary extends React.Component {
       constructor(props) {
         super(props);
@@ -455,7 +585,7 @@
                 <p className="text-xs text-slate-300">Si è verificato un problema tecnico: {this.state.errorMessage}</p>
                 <button
                   onClick={() => {
-                    localStorage.removeItem('casachiara_session_v3');
+                    localStorage.removeItem('casachiara_session_v4');
                     window.location.reload();
                   }}
                   className="px-4 py-2 bg-emerald-600 text-white text-xs font-bold rounded-xl"
@@ -471,7 +601,7 @@
     }
 
     // --- LOGO UFFICIALE CONCEPT 1: LA CASA TRASPARENTE (CASA + LENTE) ---
-    function CasaChiaraLogo({ darkBg = false, subtitle = null }) {
+    function CasaChiaraLogo({ darkBg = false, subtitle = null, isPro = false }) {
       const lensStroke = darkBg ? '#38BDF8' : '#0F172A';
       const lensFill = darkBg ? '#0F172A' : '#FFFFFF';
       const textMain = darkBg ? 'text-white' : 'text-slate-900';
@@ -479,14 +609,10 @@
       return (
         <div className="flex items-center gap-2.5 select-none">
           <svg className="w-9 h-9 text-emerald-500 shrink-0" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
-            {/* Profilo Casa */}
             <path d="M50 12L15 42H28V84H45V60H55V84H72V58" stroke="currentColor" strokeWidth="6.5" strokeLinecap="round" strokeLinejoin="round"/>
-            {/* Finestrella Casa */}
             <rect x="35" y="48" width="10" height="10" rx="1.5" stroke="currentColor" strokeWidth="5"/>
-            {/* Lente d'ingrandimento integrata */}
             <circle cx="68" cy="40" r="15" stroke={lensStroke} strokeWidth="6.5" fill={lensFill}/>
             <line x1="78.5" y1="50.5" x2="91" y2="63" stroke={lensStroke} strokeWidth="7" strokeLinecap="round"/>
-            {/* Riflesso di chiarezza dentro la lente */}
             <path d="M62 33C64 31 68 31 70 33" stroke="currentColor" strokeWidth="3" strokeLinecap="round"/>
           </svg>
           <div className="text-left">
@@ -501,6 +627,11 @@
               }`}>
                 Italia
               </span>
+              {isPro && (
+                <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-400 text-slate-950">
+                  ⭐ PRO
+                </span>
+              )}
             </div>
             {subtitle && (
               <p className={`text-xs mt-0.5 ${darkBg ? 'text-slate-300' : 'text-slate-500'}`}>{subtitle}</p>
@@ -514,11 +645,15 @@
       const [lang, setLang] = useState('it');
       const t = TRANSLATIONS[lang];
 
+      // Stato Piano Premium CasaChiara Pro (sblocca Analizza Contratto + Verbale con Foto + Zero Pubblicità)
+      const [isProUser, setIsProUser] = useState(() => localStorage.getItem('casachiara_pro_v1') === 'true');
+      const [showPremiumModal, setShowPremiumModal] = useState(false);
+
       // Stato Autenticazione + Codice Fiscale -> Codice Anonimo + 2FA
       const [user, setUser] = useState(null);
-      const [authStep, setAuthStep] = useState('role_or_login'); // 'role_or_login' | '2fa'
-      const [authMode, setAuthMode] = useState('register'); // 'register' | 'login'
-      const [selectedRole, setSelectedRole] = useState('tenant'); // 'tenant' | 'landlord'
+      const [authStep, setAuthStep] = useState('role_or_login');
+      const [authMode, setAuthMode] = useState('register');
+      const [selectedRole, setSelectedRole] = useState('tenant');
       const [emailInput, setEmailInput] = useState('');
       const [passwordInput, setPasswordInput] = useState('');
       const [fiscalCodeInput, setFiscalCodeInput] = useState('');
@@ -527,9 +662,10 @@
       const [generatedOtp, setGeneratedOtp] = useState('482910');
       const [authError, setAuthError] = useState('');
 
-      // Opzionale in registrazione Locatore: aggiungi subito il proprio immobile
+      // Opzionale in registrazione Locatore: aggiungi subito il proprio immobile (VIA + CIVICO + CITTÀ)
       const [regPropCity, setRegPropCity] = useState('');
-      const [regPropAddress, setRegPropAddress] = useState('');
+      const [regPropStreet, setRegPropStreet] = useState('');
+      const [regPropCivic, setRegPropCivic] = useState('');
       const [regPropTitle, setRegPropTitle] = useState('');
 
       // Pannello Profilo Utente in alto a destra
@@ -542,16 +678,30 @@
       // Stato Immobili & Recensioni
       const [properties, setProperties] = useState(INITIAL_PROPERTIES);
       const [searchQuery, setSearchQuery] = useState('');
+      const [onlyGoodLandlordFilter, setOnlyGoodLandlordFilter] = useState(false);
       const [expandedPropertyId, setExpandedPropertyId] = useState('prop-1');
 
-      // Form aggiunta immobile da parte del Locatore nella sua dashboard
+      // Form aggiunta immobile da parte del Locatore nella sua dashboard (VIA + CIVICO + CITTÀ)
       const [showAddLandlordProp, setShowAddLandlordProp] = useState(false);
       const [newLandlordCity, setNewLandlordCity] = useState('');
-      const [newLandlordAddress, setNewLandlordAddress] = useState('');
+      const [newLandlordStreet, setNewLandlordStreet] = useState('');
+      const [newLandlordCivic, setNewLandlordCivic] = useState('');
+      const [newLandlordCap, setNewLandlordCap] = useState('');
       const [newLandlordTitle, setNewLandlordTitle] = useState('');
       const [newLandlordRent, setNewLandlordRent] = useState('700');
 
-      // Risposta Locatore (con possibilità anche di modificare una risposta già pubblicata)
+      // Stato Tecnici per CAP & Candidatura Professionista (PUNTI 1 & 2)
+      const [technicians, setTechnicians] = useState(INITIAL_TECHNICIANS);
+      const [capSearchQuery, setCapSearchQuery] = useState('');
+      const [profCategoryFilter, setProfCategoryFilter] = useState('all');
+      const [partnerCompanyInput, setPartnerCompanyInput] = useState('');
+      const [partnerProfessionInput, setPartnerProfessionInput] = useState('');
+      const [partnerPhoneInput, setPartnerPhoneInput] = useState('');
+      const [partnerEmailInput, setPartnerEmailInput] = useState('');
+      const [partnerCapsInput, setPartnerCapsInput] = useState('');
+      const [partnerFormSuccess, setPartnerFormSuccess] = useState('');
+
+      // Risposta Locatore
       const [replyDrafts, setReplyDrafts] = useState({});
       const [editingReplyIds, setEditingReplyIds] = useState({});
       const [replyLegalFlags, setReplyLegalFlags] = useState({});
@@ -560,13 +710,14 @@
       // Wizard Nuova Recensione
       const [showReviewWizard, setShowReviewWizard] = useState(false);
       const [reviewCity, setReviewCity] = useState('');
-      const [reviewAddress, setReviewAddress] = useState('');
+      const [reviewStreet, setReviewStreet] = useState('');
+      const [reviewCivic, setReviewCivic] = useState('');
+      const [reviewCap, setReviewCap] = useState('');
       const [reviewUnitInfo, setReviewUnitInfo] = useState('');
       const [reviewPropTitle, setReviewPropTitle] = useState('');
       const [selectedExistingPropId, setSelectedExistingPropId] = useState(null);
       const [forceCreateNewProperty, setForceCreateNewProperty] = useState(false);
 
-      // Stato occupazione: dentro casa vs già lasciata
       const [reviewStillLivingHere, setReviewStillLivingHere] = useState(false);
       const [reviewPeriodFrom, setReviewPeriodFrom] = useState('Set 2024');
       const [reviewPeriodTo, setReviewPeriodTo] = useState('Lug 2026');
@@ -574,7 +725,6 @@
       const [reviewOccupantsSelect, setReviewOccupantsSelect] = useState('2 persone (coinquilini / studenti)');
       const [reviewOccupantsCustom, setReviewOccupantsCustom] = useState('');
 
-      // Ripartizione utenze: Condominiale vs Autonoma (intestata)
       const [reviewUtilitiesSplit, setReviewUtilitiesSplit] = useState({
         acqua: 'Condominiale',
         riscaldamento: 'Condominiale',
@@ -603,7 +753,7 @@
         connectivity: { score: 0, reason: '' }
       });
 
-      // Stato Analizzatore Contratti IA + Caricamento PDF
+      // Stato Analizzatore Contratti IA + Caricamento PDF (PRO)
       const [contractText, setContractText] = useState(
         'Art. 7 - Spese di tinteggiatura: Alla cessazione della locazione, il conduttore si obbliga a ritinteggiare a proprie cure e spese l’intero immobile a prescindere dallo stato d’uso. Art. 9 - Riparazioni: Ogni intervento straordinario su caldaia e impianti resta a carico del conduttore.'
       );
@@ -614,7 +764,10 @@
       const [contractAnalysisResult, setContractAnalysisResult] = useState(null);
       const pdfInputRef = useRef(null);
 
-      // Stato Verbale di Consegna
+      // Stato Verbale di Consegna con Foto + Quadrato '+' + Download PDF (PRO - PUNTO 9)
+      const [handoverType, setHandoverType] = useState('Consegna Chiavi (Ingresso in casa)');
+      const [handoverAddress, setHandoverAddress] = useState('Via Ferrata 15, Pavia');
+      const [handoverParties, setHandoverParties] = useState('');
       const [handoverMeters, setHandoverMeters] = useState({
         electricity: '14.520 kWh',
         gas: '3.890 m³',
@@ -626,7 +779,9 @@
         { id: 'r2', name: 'Camera da letto', wallsStatus: 'fresh_paint', notes: 'Angolo nord-est con vernice molto fresca rispetto al resto della parete.' },
         { id: 'r3', name: 'Bagno', wallsStatus: 'clean', notes: 'Box doccia integro, aerazione attiva.' }
       ]);
-      const [handoverSavedBanner, setHandoverSavedBanner] = useState(false);
+      const [handoverPhotos, setHandoverPhotos] = useState([]);
+      const [generatedVerbaleDoc, setGeneratedVerbaleDoc] = useState(null);
+      const handoverPhotoInputRef = useRef(null);
 
       // Stato Guida Riparazioni & Test Muffa
       const [repairSearch, setRepairSearch] = useState('');
@@ -639,10 +794,10 @@
       const [activeFooterModal, setActiveFooterModal] = useState(null);
       const [modalFormSent, setModalFormSent] = useState(false);
 
-      // Ripristino sessione salvata al caricamento
+      // Ripristino sessione salvata
       useEffect(() => {
         try {
-          const saved = localStorage.getItem('casachiara_session_v3');
+          const saved = localStorage.getItem('casachiara_session_v4');
           if (saved) {
             const parsed = JSON.parse(saved);
             if (parsed && parsed.email && parsed.anonymousCode) {
@@ -652,29 +807,32 @@
         } catch (e) {}
       }, []);
 
-      // Helper matching indirizzo esistente
-      const findMatchingProperties = (cityStr, addrStr) => {
-        const c = (cityStr || '').trim().toLowerCase();
-        const a = (addrStr || '').trim().toLowerCase();
-        if (!c && !a) return [];
+      const toggleProSubscription = (nextState) => {
+        setIsProUser(nextState);
+        try {
+          localStorage.setItem('casachiara_pro_v1', nextState ? 'true' : 'false');
+        } catch (e) {}
+        setShowPremiumModal(false);
+      };
+
+      // --- PUNTO 3: MATCHING ESATTO INDIRIZZO (VIA + NUMERO CIVICO + CITTÀ) IN TEMPO REALE ---
+      const findExactMatchingProperties = (cityStr, streetStr, civicStr) => {
+        const c = normalizeAddrPart(cityStr);
+        const s = normalizeAddrPart(streetStr);
+        const civ = normalizeAddrPart(civicStr);
+        if (!c || !s || !civ) return [];
         return properties.filter((p) => {
-          const pCity = p.city.toLowerCase();
-          const pAddr = p.address.toLowerCase();
-          const cityMatch = !c || pCity.includes(c) || c.includes(pCity);
-          const addrMatch =
-            a.length >= 4 &&
-            (pAddr.includes(a) ||
-              a
-                .split(/[\s,]+/)
-                .filter((w) => w.length >= 4)
-                .some((word) => pAddr.includes(word)));
-          return cityMatch && addrMatch;
+          const pCity = normalizeAddrPart(p.city);
+          const parsed = p.street && p.civic
+            ? { street: normalizeAddrPart(p.street), civic: normalizeAddrPart(p.civic) }
+            : splitStreetAndCivic(p.address.split(',')[0]);
+          return pCity === c && parsed.street === s && parsed.civic === civ;
         });
       };
 
-      const matchingPropsForReview = findMatchingProperties(reviewCity, reviewAddress);
-      const matchingPropsForRegLandlord = findMatchingProperties(regPropCity, regPropAddress);
-      const matchingPropsForAddLandlord = findMatchingProperties(newLandlordCity, newLandlordAddress);
+      const matchingPropsForReview = findExactMatchingProperties(reviewCity, reviewStreet, reviewCivic);
+      const matchingPropsForRegLandlord = findExactMatchingProperties(regPropCity, regPropStreet, regPropCivic);
+      const matchingPropsForAddLandlord = findExactMatchingProperties(newLandlordCity, newLandlordStreet, newLandlordCivic);
 
       useEffect(() => {
         if (matchingPropsForReview.length > 0 && !forceCreateNewProperty) {
@@ -682,7 +840,7 @@
         } else {
           setSelectedExistingPropId(null);
         }
-      }, [reviewCity, reviewAddress, forceCreateNewProperty]);
+      }, [reviewCity, reviewStreet, reviewCivic, forceCreateNewProperty]);
 
       // --- FUNZIONI AUTENTICAZIONE ---
       const previewAnonymousCode = isValidCodiceFiscaleFormat(fiscalCodeInput)
@@ -724,9 +882,9 @@
           verified2FA: true
         };
 
-        // Se in registrazione Locatore ha indicato un immobile
-        if (selectedRole === 'landlord' && regPropCity.trim() && regPropAddress.trim()) {
-          const matches = findMatchingProperties(regPropCity, regPropAddress);
+        // Se in registrazione Locatore ha indicato un immobile (match esatto via + civico + città)
+        if (selectedRole === 'landlord' && regPropCity.trim() && regPropStreet.trim() && regPropCivic.trim()) {
+          const matches = findExactMatchingProperties(regPropCity, regPropStreet, regPropCivic);
           if (matches.length > 0) {
             const targetId = matches[0].id;
             setProperties((prev) =>
@@ -747,8 +905,11 @@
               id: newPropId,
               landlordId: anonCode,
               landlordName: `Locatore Verificato (Codice ${anonCode})`,
-              title: regPropTitle.trim() || `Immobile in ${regPropAddress.trim()}`,
-              address: `${regPropAddress.trim()}, ${regPropCity.trim()}`,
+              title: regPropTitle.trim() || `Immobile in ${regPropStreet.trim()} ${regPropCivic.trim()}`,
+              address: `${regPropStreet.trim()} ${regPropCivic.trim()}, ${regPropCity.trim()}`,
+              street: regPropStreet.trim(),
+              civic: regPropCivic.trim(),
+              cap: '',
               city: regPropCity.trim(),
               propertyType: 'Appartamento / Stanza privata',
               rent: 700,
@@ -773,7 +934,7 @@
         setUser(sessionUser);
         if (rememberMe) {
           try {
-            localStorage.setItem('casachiara_session_v3', JSON.stringify(sessionUser));
+            localStorage.setItem('casachiara_session_v4', JSON.stringify(sessionUser));
           } catch (e) {}
         }
         setActiveTab(selectedRole === 'landlord' ? 'my_properties' : 'explore');
@@ -794,7 +955,7 @@
         setShowProfilePanel(false);
         setAuthStep('role_or_login');
         try {
-          localStorage.removeItem('casachiara_session_v3');
+          localStorage.removeItem('casachiara_session_v4');
         } catch (e) {}
       };
 
@@ -810,7 +971,7 @@
         setTimeout(() => setCopiedCodeBanner(false), 2500);
       };
 
-      // --- GESTIONE CARICAMENTO FOTO FACOLTATIVE RECENSIONE ---
+      // --- GESTIONE CARICAMENTO FOTO RECENSIONE ---
       const handleReviewPhotosUpload = (e) => {
         const files = Array.from(e.target.files || []).slice(0, 4 - reviewPhotos.length);
         files.forEach((file) => {
@@ -829,8 +990,8 @@
         e.preventDefault();
         setReviewSubmitError('');
 
-        if (!reviewCity.trim() || !reviewAddress.trim()) {
-          setReviewSubmitError('Inserisci almeno la Città e la Via / Zona dell’immobile.');
+        if (!reviewCity.trim() || !reviewStreet.trim() || !reviewCivic.trim()) {
+          setReviewSubmitError('Inserisci Città, Via e Numero Civico dell’immobile.');
           return;
         }
 
@@ -843,7 +1004,6 @@
           ? `${reviewPeriodFrom.trim() || 'Data inizio'} – In corso (ancora in casa)`
           : `${reviewPeriodFrom.trim() || 'Inizio'} – ${reviewPeriodTo.trim() || 'Fine'}`;
 
-        // Criteri attivi Parte A: esclude depositReturn se l'inquilino è ancora dentro casa
         const activeOwnerCriteria = OWNER_CRITERIA.filter(
           (c) => !(reviewStillLivingHere && c.key === 'depositReturn')
         );
@@ -945,11 +1105,14 @@
           const newProperty = {
             id: newPropId,
             landlordId: 'UNCLAIMED',
-            landlordName: 'Proprietario non ancora registrato (in attesa di verifica)',
+            landlordName: 'Proprietario non ancora registrato',
             title:
               reviewPropTitle.trim() ||
-              `Immobile in ${reviewAddress.trim()}${reviewUnitInfo ? ` (${reviewUnitInfo.trim()})` : ''}`,
-            address: `${reviewAddress.trim()}${reviewUnitInfo ? ` - ${reviewUnitInfo.trim()}` : ''}, ${reviewCity.trim()}`,
+              `Immobile in ${reviewStreet.trim()} ${reviewCivic.trim()}${reviewUnitInfo ? ` (${reviewUnitInfo.trim()})` : ''}`,
+            address: `${reviewStreet.trim()} ${reviewCivic.trim()}${reviewUnitInfo ? ` - ${reviewUnitInfo.trim()}` : ''}, ${reviewCity.trim()}`,
+            street: reviewStreet.trim(),
+            civic: reviewCivic.trim(),
+            cap: reviewCap.trim(),
             city: reviewCity.trim(),
             propertyType: 'Appartamento / Stanza privata',
             rent: 700,
@@ -1027,30 +1190,31 @@
         setReplyFeedback({ ...replyFeedback, [reviewId]: '' });
       };
 
-      // --- RIVENDICAZIONE / AGGIUNTA IMMOBILE DA PARTE DEL LOCATORE ---
-      const handleClaimProperty = (propId) => {
-        if (!user || user.role !== 'landlord') return;
-        setProperties((prev) =>
-          prev.map((p) =>
-            p.id === propId
-              ? {
-                  ...p,
-                  landlordId: user.anonymousCode,
-                  landlordName: `Locatore Verificato (Codice ${user.anonymousCode})`
-                }
-              : p
-          )
-        );
-        setExpandedPropertyId(propId);
-      };
-
+      // --- PUNTO 8: CARICAMENTO DIRETTO IMMOBILE LOCATORE TRAMITE INDIRIZZO (NO PULSANTE RIVENDICA) ---
       const handleCreateLandlordProperty = (e) => {
         e.preventDefault();
-        if (!newLandlordCity.trim() || !newLandlordAddress.trim()) return;
-        const matches = findMatchingProperties(newLandlordCity, newLandlordAddress);
+        if (!newLandlordCity.trim() || !newLandlordStreet.trim() || !newLandlordCivic.trim()) return;
+        const matches = findExactMatchingProperties(newLandlordCity, newLandlordStreet, newLandlordCivic);
         if (matches.length > 0) {
-          handleClaimProperty(matches[0].id);
+          const targetId = matches[0].id;
+          setProperties((prev) =>
+            prev.map((p) =>
+              p.id === targetId
+                ? {
+                    ...p,
+                    landlordId: user.anonymousCode,
+                    landlordName: `Locatore Verificato (Codice ${user.anonymousCode})`
+                  }
+                : p
+            )
+          );
+          setExpandedPropertyId(targetId);
           setShowAddLandlordProp(false);
+          setNewLandlordCity('');
+          setNewLandlordStreet('');
+          setNewLandlordCivic('');
+          setNewLandlordCap('');
+          setNewLandlordTitle('');
           return;
         }
         const newId = `prop-${Date.now()}`;
@@ -1058,8 +1222,11 @@
           id: newId,
           landlordId: user.anonymousCode,
           landlordName: `Locatore Verificato (Codice ${user.anonymousCode})`,
-          title: newLandlordTitle.trim() || `Immobile in ${newLandlordAddress.trim()}`,
-          address: `${newLandlordAddress.trim()}, ${newLandlordCity.trim()}`,
+          title: newLandlordTitle.trim() || `Immobile in ${newLandlordStreet.trim()} ${newLandlordCivic.trim()}`,
+          address: `${newLandlordStreet.trim()} ${newLandlordCivic.trim()}, ${newLandlordCity.trim()}`,
+          street: newLandlordStreet.trim(),
+          civic: newLandlordCivic.trim(),
+          cap: newLandlordCap.trim(),
           city: newLandlordCity.trim(),
           propertyType: 'Appartamento / Stanza privata',
           rent: Number(newLandlordRent) || 700,
@@ -1080,12 +1247,58 @@
         setExpandedPropertyId(newId);
         setShowAddLandlordProp(false);
         setNewLandlordCity('');
-        setNewLandlordAddress('');
+        setNewLandlordStreet('');
+        setNewLandlordCivic('');
+        setNewLandlordCap('');
         setNewLandlordTitle('');
       };
 
-      // --- ANALISI CONTRATTO IA (TESTO + FILE PDF COMPLETO) ---
+      // --- PUNTO 2: CANDIDATURA COMPLETA PROFESSIONISTA (AZIENDA, PROFESSIONE, TELEFONO, EMAIL, CAP) ---
+      const handlePartnerRegistration = (e) => {
+        e.preventDefault();
+        const capsList = partnerCapsInput
+          .split(',')
+          .map((c) => c.trim())
+          .filter((c) => c.length === 5);
+
+        if (
+          !partnerCompanyInput.trim() ||
+          !partnerProfessionInput ||
+          !partnerPhoneInput.trim() ||
+          !partnerEmailInput.trim() ||
+          capsList.length === 0
+        ) {
+          return;
+        }
+
+        const newTech = {
+          id: `tech-${Date.now()}`,
+          companyName: partnerCompanyInput.trim(),
+          profession: partnerProfessionInput,
+          phone: partnerPhoneInput.trim(),
+          email: partnerEmailInput.trim(),
+          caps: capsList,
+          featured: false
+        };
+
+        setTechnicians((prev) => [newTech, ...prev]);
+        setCapSearchQuery(capsList[0]);
+        setPartnerFormSuccess(
+          `Candidatura registrata per "${newTech.companyName}" (${newTech.profession}) sui CAP: ${capsList.join(', ')}.`
+        );
+        setPartnerCompanyInput('');
+        setPartnerProfessionInput('');
+        setPartnerPhoneInput('');
+        setPartnerEmailInput('');
+        setPartnerCapsInput('');
+      };
+
+      // --- ANALISI CONTRATTO IA (PRO) ---
       const analyzeContractTextContent = (textToScan) => {
+        if (!isProUser) {
+          setShowPremiumModal(true);
+          return;
+        }
         const lower = (textToScan || '').toLowerCase();
         const alerts = [];
         if (lower.includes('tinteggiare') || lower.includes('ritinteggiare')) {
@@ -1132,6 +1345,10 @@
       };
 
       const handlePdfUpload = async (file) => {
+        if (!isProUser) {
+          setShowPremiumModal(true);
+          return;
+        }
         if (!file) return;
         setPdfError('');
         setPdfLoading(true);
@@ -1146,7 +1363,7 @@
           let fullExtractedText = '';
           for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
             const page = await pdf.getPage(pageNum);
-            const textContent = await page.getTextContent();
+            const textContent = await page.getPageContent ? await page.getPageContent() : await page.getTextContent();
             const pageText = textContent.items.map((item) => item.str).join(' ');
             fullExtractedText += `\n--- Pagina ${pageNum} ---\n${pageText}`;
           }
@@ -1165,18 +1382,143 @@
         }
       };
 
+      // --- PUNTO 9: VERBALE CON FOTO + QUADRATO '+' + GENERAZIONE & DOWNLOAD PDF (PRO) ---
+      const handleHandoverPhotosUpload = (e) => {
+        const files = Array.from(e.target.files || []);
+        files.forEach((file) => {
+          const reader = new FileReader();
+          reader.onload = () => {
+            setHandoverPhotos((prev) => [...prev, { name: file.name, dataUrl: reader.result }]);
+          };
+          reader.readAsDataURL(file);
+        });
+        e.target.value = '';
+      };
+
+      const handleSaveAndGenerateVerbale = () => {
+        if (!isProUser) {
+          setShowPremiumModal(true);
+          return;
+        }
+        const nowStr = new Date().toLocaleString('it-IT');
+        setGeneratedVerbaleDoc({
+          type: handoverType,
+          address: handoverAddress.trim() || 'Immobile non specificato',
+          parties: handoverParties.trim() || 'Locatore e Affittuario',
+          date: nowStr,
+          meters: { ...handoverMeters },
+          rooms: handoverRooms.map((r) => ({ ...r })),
+          photos: [...handoverPhotos]
+        });
+      };
+
+      const handleDownloadVerbalePDF = () => {
+        if (!generatedVerbaleDoc || !window.jspdf) return;
+        const { jsPDF } = window.jspdf;
+        const doc = new jsPDF();
+        const v = generatedVerbaleDoc;
+
+        doc.setFillColor(15, 23, 42);
+        doc.rect(0, 0, 210, 26, 'F');
+        doc.setTextColor(255, 255, 255);
+        doc.setFontSize(15);
+        doc.text('CasaChiara — Verbale Fotografico Consegna / Riconsegna', 14, 17);
+
+        doc.setTextColor(15, 23, 42);
+        doc.setFontSize(11);
+        let y = 36;
+        doc.setFont(undefined, 'bold');
+        doc.text(`Tipologia: ${v.type}`, 14, y); y += 7;
+        doc.setFont(undefined, 'normal');
+        doc.text(`Immobile: ${v.address}`, 14, y); y += 7;
+        doc.text(`Data e Ora: ${v.date}`, 14, y); y += 7;
+        doc.text(`Parti: ${v.parties}`, 14, y); y += 9;
+
+        doc.setFont(undefined, 'bold');
+        doc.text('Letture Contatori & Chiavi:', 14, y); y += 6;
+        doc.setFont(undefined, 'normal');
+        doc.text(
+          `Luce: ${v.meters.electricity} | Gas: ${v.meters.gas} | Acqua: ${v.meters.water} | Chiavi: ${v.meters.keysCount}`,
+          14,
+          y
+        );
+        y += 10;
+
+        doc.setFont(undefined, 'bold');
+        doc.text('Stato Stanze e Muri:', 14, y); y += 6;
+        doc.setFont(undefined, 'normal');
+        v.rooms.forEach((rm) => {
+          const statusLabel =
+            rm.wallsStatus === 'clean'
+              ? 'Asciutto/Pulito'
+              : rm.wallsStatus === 'fresh_paint'
+              ? 'Vernice fresca sospetta'
+              : 'Muffa/Aloni presenti';
+          const line = `• ${rm.name} [${statusLabel}]: ${rm.notes}`;
+          const wrapped = doc.splitTextToSize(line, 180);
+          doc.text(wrapped, 14, y);
+          y += wrapped.length * 5.5 + 2;
+        });
+
+        if (v.photos.length > 0) {
+          y += 4;
+          doc.setFont(undefined, 'bold');
+          doc.text(`Documentazione Fotografica (${v.photos.length} foto allegate):`, 14, y);
+          y += 6;
+          let x = 14;
+          v.photos.forEach((ph, idx) => {
+            if (y > 235) {
+              doc.addPage();
+              y = 20;
+              x = 14;
+            }
+            try {
+              doc.addImage(ph.dataUrl, 'JPEG', x, y, 55, 42);
+              doc.setFontSize(8);
+              doc.text(`Foto #${idx + 1}`, x, y + 46);
+              x += 62;
+              if (x > 150) {
+                x = 14;
+                y += 54;
+              }
+            } catch (err) {}
+          });
+          y += 56;
+        }
+
+        if (y > 265) {
+          doc.addPage();
+          y = 25;
+        }
+        doc.setFontSize(10);
+        doc.text('Firma Locatore: _______________________          Firma Affittuario: _______________________', 14, y + 10);
+        doc.save(`Verbale_CasaChiara_${v.address.replace(/[^a-zA-Z0-9]/g, '_')}.pdf`);
+      };
+
       // --- FILTRO IMMOBILI ---
       const filteredProperties = properties.filter((p) => {
         const matchesSearch =
           p.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
           p.address.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          p.city.toLowerCase().includes(searchQuery.toLowerCase());
+          p.city.toLowerCase().includes(searchQuery.toLowerCase()) ||
+          (p.cap || '').includes(searchQuery);
         const matchesOwnerTab =
           activeTab !== 'my_properties' || (user?.landlordId && p.landlordId === user.landlordId);
-        return matchesSearch && matchesOwnerTab;
+        const badgeInfo = evaluateGoodLandlordBadge(p);
+        const matchesBadge = !onlyGoodLandlordFilter || badgeInfo.qualified;
+        return matchesSearch && matchesOwnerTab && matchesBadge;
       });
 
-      // Recensioni scritte dall'utente attuale (per il Pannello Profilo)
+      // --- FILTRO TECNICI PER CAP (PUNTO 1) ---
+      const filteredTechnicians = technicians
+        .filter((tech) => {
+          const capClean = capSearchQuery.trim();
+          const matchCap = !capClean || tech.caps.some((c) => c.startsWith(capClean));
+          const matchProf = profCategoryFilter === 'all' || tech.profession === profCategoryFilter;
+          return matchCap && matchProf;
+        })
+        .sort((a, b) => (b.featured === true) - (a.featured === true));
+
       const myOwnReviews = properties.flatMap((p) =>
         p.reviews
           .filter(
@@ -1188,7 +1530,6 @@
           .map((r) => ({ ...r, propId: p.id, propTitle: p.title, propAddress: p.address }))
       );
 
-      // Guida riparazioni filtrata
       const filteredRepairs = REPAIR_GUIDE_ITEMS.filter((item) => {
         const matchSearch =
           item.item.toLowerCase().includes(repairSearch.toLowerCase()) ||
@@ -1205,7 +1546,7 @@
         return (
           <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-emerald-950 text-slate-900 flex flex-col justify-between p-4 sm:p-6">
             <div className="max-w-5xl w-full mx-auto flex justify-between items-center">
-              <CasaChiaraLogo darkBg={true} />
+              <CasaChiaraLogo darkBg={true} isPro={isProUser} />
 
               <div className="flex items-center gap-1 bg-white/10 backdrop-blur px-2 py-1 rounded-lg border border-white/15">
                 <button
@@ -1296,7 +1637,8 @@
                         setPasswordInput('Locatore2026!');
                         setFiscalCodeInput('BNCLGU75C10F205Z');
                         setRegPropCity('Pavia');
-                        setRegPropAddress('Via Ferrata 14');
+                        setRegPropStreet('Via Ferrata');
+                        setRegPropCivic('14');
                       }}
                       className="text-xs bg-indigo-100 text-indigo-800 px-2.5 py-1 rounded-lg font-medium hover:bg-indigo-200"
                     >
@@ -1354,13 +1696,13 @@
                       )}
                     </div>
 
-                    {/* Sezione Locatore in prima registrazione: registra immobile e controlla recensioni esistenti */}
+                    {/* Sezione Locatore in prima registrazione: Via + Numero Civico + Città separati per match esatto */}
                     {selectedRole === 'landlord' && (
                       <div className="p-3.5 rounded-xl bg-indigo-50/80 border border-indigo-200 space-y-2.5">
                         <div className="text-xs font-bold text-indigo-950">
                           🏢 Aggiungi subito il tuo immobile (facoltativo)
                         </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                           <input
                             type="text"
                             value={regPropCity}
@@ -1370,9 +1712,16 @@
                           />
                           <input
                             type="text"
-                            value={regPropAddress}
-                            onChange={(e) => setRegPropAddress(e.target.value)}
-                            placeholder="Via e Civico (es. Via Ferrata 14)"
+                            value={regPropStreet}
+                            onChange={(e) => setRegPropStreet(e.target.value)}
+                            placeholder="Via (es. Via Ferrata)"
+                            className="p-2 border border-indigo-200 rounded-lg text-xs bg-white"
+                          />
+                          <input
+                            type="text"
+                            value={regPropCivic}
+                            onChange={(e) => setRegPropCivic(e.target.value)}
+                            placeholder="Civico (es. 15)"
                             className="p-2 border border-indigo-200 rounded-lg text-xs bg-white"
                           />
                         </div>
@@ -1488,240 +1837,9 @@
               )}
             </div>
 
-            {/* RIQUADRI ACCESSO DIRETTO SENZA LOGIN: PROPRIETARI & PARTNER + AIUTO */}
-            <div className="max-w-4xl w-full mx-auto mt-4 mb-6 space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="p-5 rounded-2xl bg-slate-900/85 backdrop-blur border border-slate-700/80 flex flex-col justify-between gap-3 shadow-xl">
-                  <div>
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-400">
-                      Per Proprietari & Gestori
-                    </span>
-                    <h3 className="text-sm font-bold text-white mt-1">{t.ownerFooterTitle}</h3>
-                    <p className="text-xs text-slate-300 mt-1 leading-relaxed">{t.ownerFooterDesc}</p>
-                  </div>
-                  <div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setModalFormSent(false);
-                        setActiveFooterModal('owner_search');
-                      }}
-                      className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl transition"
-                    >
-                      🔧 {t.ownerFooterCta}
-                    </button>
-                  </div>
-                </div>
-
-                <div className="p-5 rounded-2xl bg-slate-900/85 backdrop-blur border border-slate-700/80 flex flex-col justify-between gap-3 shadow-xl">
-                  <div>
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-amber-400">
-                      Rete Partner Italia
-                    </span>
-                    <h3 className="text-sm font-bold text-white mt-1">{t.proFooterTitle}</h3>
-                    <p className="text-xs text-slate-300 mt-1 leading-relaxed">{t.proFooterDesc}</p>
-                  </div>
-                  <div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setModalFormSent(false);
-                        setActiveFooterModal('pro_apply');
-                      }}
-                      className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold rounded-xl transition"
-                    >
-                      🏆 {t.proFooterCta}
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-center gap-4 text-xs text-slate-300 pt-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setModalFormSent(false);
-                    setActiveFooterModal('contact_support');
-                  }}
-                  className="hover:text-emerald-300 underline"
-                >
-                  📩 Hai bisogno di aiuto? Contattaci
-                </button>
-                <span className="text-slate-600">•</span>
-                <button
-                  type="button"
-                  onClick={() => setActiveFooterModal('faq_info')}
-                  className="hover:text-emerald-300"
-                >
-                  ❓ Domande Frequenti (FAQ)
-                </button>
-                <span className="text-slate-600">•</span>
-                <button
-                  type="button"
-                  onClick={() => setActiveFooterModal('privacy_info')}
-                  className="hover:text-emerald-300"
-                >
-                  🔒 Privacy & GDPR
-                </button>
-                <span className="text-slate-600">•</span>
-                <button
-                  type="button"
-                  onClick={() => setActiveFooterModal('terms_info')}
-                  className="hover:text-emerald-300"
-                >
-                  📜 Termini & Regolamento
-                </button>
-              </div>
-            </div>
-
             <p className="text-center text-xs text-slate-400">
               CasaChiara — Piattaforma indipendente per la trasparenza delle locazioni in Italia
             </p>
-
-            {/* MODALE ATTIVO ANCHE IN PAGINA DI LOGIN */}
-            {activeFooterModal && (
-              <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-                <div className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto text-slate-900">
-                  <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                    <h3 className="font-bold text-base text-slate-900">
-                      {activeFooterModal === 'owner_search' && 'Trova un Professionista nella tua Provincia'}
-                      {activeFooterModal === 'pro_apply' && 'Candidati come Professionista / Artigiano Partner'}
-                      {activeFooterModal === 'contact_support' && '📩 Hai bisogno di aiuto? Contattaci'}
-                      {activeFooterModal === 'faq_info' && '❓ Domande Frequenti (FAQ)'}
-                      {activeFooterModal === 'privacy_info' && '🔒 Privacy Policy & Tutela GDPR'}
-                      {activeFooterModal === 'terms_info' && '📜 Termini di Servizio & Regolamento Recensioni'}
-                    </h3>
-                    <button
-                      onClick={() => setActiveFooterModal(null)}
-                      className="text-slate-400 hover:text-slate-700 font-bold"
-                    >
-                      ✕
-                    </button>
-                  </div>
-
-                  {['faq_info', 'privacy_info', 'terms_info'].includes(activeFooterModal) ? (
-                    <div className="space-y-3 text-xs text-slate-700 leading-relaxed">
-                      {activeFooterModal === 'faq_info' && (
-                        <>
-                          <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                            <div className="font-bold text-slate-900 mb-1">Come funziona il Codice Personale Anonimo?</div>
-                            <p>Alla prima registrazione il tuo Codice Fiscale viene convertito matematicamente in un codice anonimo univoco (es. <code className="font-mono">AFF-8A3F19C2</code>) non modificabile. Garantisce che ogni persona abbia un solo profilo senza mai mostrare nomi e cognomi.</p>
-                          </div>
-                          <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                            <div className="font-bold text-slate-900 mb-1">Posso recensire una casa in cui vivo ancora?</div>
-                            <p>Sì! Selezionando "Sono ancora in affitto in questa casa", la voce sulla restituzione della caparra resta disattivata finché il contratto non sarà concluso.</p>
-                          </div>
-                        </>
-                      )}
-                      {activeFooterModal === 'privacy_info' && (
-                        <p>Il Codice Fiscale inserito in registrazione non viene mai pubblicato né reso visibile ad altri utenti o proprietari: viene usato esclusivamente per generare l’identificativo anonimo univoco (Reg. UE 2016/679 - GDPR).</p>
-                      )}
-                      {activeFooterModal === 'terms_info' && (
-                        <p>Ogni recensione deve basarsi su un’esperienza reale di locazione e contenere esclusivamente fatti oggettivi e verificabili, nel rispetto del filtro preventivo IA anti-diffamazione.</p>
-                      )}
-                      <div className="pt-2 flex justify-end">
-                        <button
-                          type="button"
-                          onClick={() => setActiveFooterModal(null)}
-                          className="px-4 py-2 bg-emerald-600 text-white rounded-xl font-bold text-xs"
-                        >
-                          Chiudi
-                        </button>
-                      </div>
-                    </div>
-                  ) : modalFormSent ? (
-                    <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 space-y-2">
-                      <div className="font-bold text-sm">✓ Richiesta inviata con successo!</div>
-                      <p>Ti ricontatteremo all’indirizzo indicato entro 24 ore lavorative.</p>
-                      <button
-                        onClick={() => setActiveFooterModal(null)}
-                        className="mt-2 px-4 py-2 bg-emerald-600 text-white rounded-lg font-bold"
-                      >
-                        Chiudi
-                      </button>
-                    </div>
-                  ) : (
-                    <form
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        setModalFormSent(true);
-                      }}
-                      className="space-y-3"
-                    >
-                      {(activeFooterModal === 'owner_search' || activeFooterModal === 'pro_apply') ? (
-                        <>
-                          <div>
-                            <label className="block text-xs font-bold text-slate-700 mb-1">
-                              Categoria di intervento
-                            </label>
-                            <select className="w-full p-2.5 border border-slate-300 rounded-xl text-xs bg-white">
-                              <option>Idraulico / Caldaie</option>
-                              <option>Imbianchino / Trattamenti Anti-Muffa</option>
-                              <option>Elettricista / Impianti</option>
-                              <option>Falegname / Serramenti</option>
-                              <option>Impresa di Pulizie / Traslochi</option>
-                            </select>
-                          </div>
-                          <div>
-                            <label className="block text-xs font-bold text-slate-700 mb-1">
-                              Provincia o CAP
-                            </label>
-                            <input
-                              type="text"
-                              required
-                              placeholder="Es. PV, MI, BO, RM, TO..."
-                              className="w-full p-2.5 border border-slate-300 rounded-xl text-xs"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-xs font-bold text-slate-700 mb-1">
-                              Email o Telefono di contatto
-                            </label>
-                            <input
-                              type="text"
-                              required
-                              placeholder="nome@email.it oppure 333..."
-                              className="w-full p-2.5 border border-slate-300 rounded-xl text-xs"
-                            />
-                          </div>
-                        </>
-                      ) : (
-                        <>
-                          <div>
-                            <label className="block text-xs font-bold text-slate-700 mb-1">
-                              La tua Email per la risposta *
-                            </label>
-                            <input
-                              type="email"
-                              required
-                              placeholder="nome@email.it"
-                              className="w-full p-2.5 border border-slate-300 rounded-xl text-xs"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-xs font-bold text-slate-700 mb-1">
-                              Messaggio *
-                            </label>
-                            <textarea
-                              rows={3}
-                              required
-                              placeholder="Descrivi qui come possiamo aiutarti..."
-                              className="w-full p-2.5 border border-slate-300 rounded-xl text-xs"
-                            />
-                          </div>
-                        </>
-                      )}
-                      <button
-                        type="submit"
-                        className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl"
-                      >
-                        Invia Richiesta
-                      </button>
-                    </form>
-                  )}
-                </div>
-              </div>
-            )}
           </div>
         );
       }
@@ -1731,15 +1849,28 @@
       // ========================================================================
       return (
         <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
-          {/* HEADER SUPERIORE CON PROFILO CLICCABILE IN ALTO A DESTRA */}
+          {/* HEADER SUPERIORE CON PROFILO CLICCABILE + PIANO PRO */}
           <header className="bg-white border-b border-slate-200 sticky top-0 z-30">
             <div className="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
               <button type="button" onClick={() => setActiveTab('explore')} className="focus:outline-none">
-                <CasaChiaraLogo darkBg={false} subtitle={t.brandSubtitle} />
+                <CasaChiaraLogo darkBg={false} subtitle={t.brandSubtitle} isPro={isProUser} />
               </button>
 
               <div className="flex items-center gap-2 flex-wrap">
-                {/* Pulsante Profilo Utente Cliccabile in alto a destra */}
+                {/* Pulsante Piano Premium CasaChiara Pro */}
+                <button
+                  type="button"
+                  onClick={() => setShowPremiumModal(true)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-extrabold transition shadow-2xs ${
+                    isProUser
+                      ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                      : 'bg-amber-400 hover:bg-amber-300 text-slate-950'
+                  }`}
+                >
+                  {isProUser ? '⭐ CasaChiara PRO Attivo' : '⭐ Passa a PRO'}
+                </button>
+
+                {/* Pulsante Profilo Utente Cliccabile */}
                 <button
                   type="button"
                   onClick={() => setShowProfilePanel(!showProfilePanel)}
@@ -1796,7 +1927,7 @@
               </div>
             </div>
 
-            {/* PANNELLO AREA PERSONALE UTENTE (APERTO DAL BADGE IN ALTO A DESTRA) */}
+            {/* PANNELLO AREA PERSONALE UTENTE */}
             {showProfilePanel && (
               <div className="bg-slate-900 text-white border-t border-slate-800">
                 <div className="max-w-6xl mx-auto px-4 py-5 grid grid-cols-1 lg:grid-cols-3 gap-5">
@@ -1833,19 +1964,15 @@
                         Email verificata: <strong className="text-white">{user.email}</strong>
                       </div>
                       <div>
-                        Ruolo attivo:{' '}
-                        <strong className="text-white">
-                          {user.role === 'tenant'
-                            ? 'Affittuario Verificato'
-                            : user.role === 'landlord'
-                            ? 'Locatore / Proprietario Verificato'
-                            : 'Ospite (sola lettura)'}
+                        Piano attivo:{' '}
+                        <strong className={isProUser ? 'text-amber-300' : 'text-white'}>
+                          {isProUser ? '⭐ CasaChiara PRO (Tutte le funzioni sbloccate)' : 'Piano Base Gratuito'}
                         </strong>
                       </div>
                     </div>
                   </div>
 
-                  {/* Le mie recensioni precedenti + gestione */}
+                  {/* Le mie recensioni precedenti */}
                   <div className="lg:col-span-2 p-4 rounded-2xl bg-slate-800/90 border border-slate-700 space-y-3">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-bold uppercase tracking-wider text-amber-300">
@@ -1970,17 +2097,28 @@
               >
                 {t.navRepairs}
               </button>
+
+              <button
+                onClick={() => setActiveTab('technicians')}
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition ${
+                  activeTab === 'technicians'
+                    ? 'bg-emerald-600 text-white shadow-xs'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                }`}
+              >
+                {t.navTechnicians}
+              </button>
             </nav>
           </header>
 
           {/* CONTENUTO CENTRALE */}
           <main className="max-w-6xl w-full mx-auto px-4 py-6 flex-1">
             {/* ================================================================
-                SEZIONE 1 & 5: RICERCA IMMOBILI E RECENSIONI
+                SEZIONE 1 & 6: RICERCA IMMOBILI, BADGE BUON LOCATORE E ADS
                ================================================================ */}
             {(activeTab === 'explore' || activeTab === 'my_properties') && (
               <div className="space-y-6">
-                {/* Barra Ricerca + Azioni */}
+                {/* Barra Ricerca + Filtro Badge Buon Locatore + Azioni */}
                 <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs space-y-3">
                   <div className="flex flex-col md:flex-row gap-3">
                     <div className="relative flex-1">
@@ -1992,6 +2130,18 @@
                         className="w-full px-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none"
                       />
                     </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setOnlyGoodLandlordFilter(!onlyGoodLandlordFilter)}
+                      className={`px-3.5 py-2.5 rounded-xl text-xs font-bold border transition whitespace-nowrap ${
+                        onlyGoodLandlordFilter
+                          ? 'bg-amber-100 border-amber-400 text-amber-950'
+                          : 'bg-slate-50 border-slate-300 text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      🏅 {onlyGoodLandlordFilter ? 'Solo Buon Locatore (Attivo)' : 'Filtra Badge Buon Locatore'}
+                    </button>
 
                     {user.role === 'tenant' && (
                       <button
@@ -2007,7 +2157,7 @@
                         onClick={() => setShowAddLandlordProp(!showAddLandlordProp)}
                         className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm rounded-xl shadow-xs transition whitespace-nowrap"
                       >
-                        + Aggiungi il mio Immobile
+                        + Carica il mio Immobile tramite Indirizzo
                       </button>
                     )}
                   </div>
@@ -2015,7 +2165,7 @@
                   {user.role === 'guest' && (
                     <div className="text-xs bg-amber-50 text-amber-800 border border-amber-200 px-3 py-2 rounded-xl flex items-center justify-between">
                       <span>
-                        Stai navigando come <strong>Ospite</strong>: puoi consultare tutte le schede, le recensioni e gli strumenti legali. Per pubblicare recensioni o repliche accedi con il tuo Codice Fiscale.
+                        Stai navigando come <strong>Ospite</strong>: puoi consultare tutte le schede, le recensioni e cercare tecnici per CAP. Per pubblicare recensioni o repliche accedi con il tuo Codice Fiscale.
                       </span>
                       <button onClick={handleLogout} className="font-bold underline ml-2 whitespace-nowrap">
                         Registrati / Accedi
@@ -2024,16 +2174,60 @@
                   )}
                 </div>
 
-                {/* MODULO AGGIUNTA IMMOBILE PER IL LOCATORE */}
+                {/* SPAZIO PUBBLICITARIO CONTESTUALE (LATO AFFITTUARI O LATO LOCATORI — NASCOSTO SE PRO) */}
+                {!isProUser && (
+                  user.role === 'landlord' ? (
+                    <div className="bg-slate-900 text-white rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border border-slate-700 shadow-xs">
+                      <div className="space-y-1">
+                        <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300">
+                          Spazio Partner • Per Locatori
+                        </span>
+                        <h3 className="font-bold text-sm">Proteggi il tuo canone con Garanzia Affitto Sicuro & Tutela Legale</h3>
+                        <p className="text-xs text-slate-300">Copertura morosità fino a 12 mensilità e assistenza contrattuale dedicata per proprietari.</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowPremiumModal(true)}
+                        className="shrink-0 px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition"
+                      >
+                        Scopri Copertura →
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-200 rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                      <div className="space-y-1">
+                        <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-amber-200 text-amber-950">
+                          Spazio Partner • Per Affittuari
+                        </span>
+                        <h3 className="font-bold text-slate-900 text-sm">Devi volturare Luce, Gas o Fibra nella nuova casa?</h3>
+                        <p className="text-xs text-slate-600">Confronta le tariffe dedicate ai nuovi inquilini e attiva le utenze autonome senza costi nascosti.</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowPremiumModal(true)}
+                        className="shrink-0 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition"
+                      >
+                        Confronta Offerte →
+                      </button>
+                    </div>
+                  )
+                )}
+
+                {/* MODULO CARICAMENTO DIRETTO IMMOBILE PER IL LOCATORE (PUNTO 8: NESSUNA VOCE RIVENDICA) */}
                 {showAddLandlordProp && user.role === 'landlord' && (
                   <form
                     onSubmit={handleCreateLandlordProperty}
                     className="bg-white rounded-2xl border-2 border-indigo-500 p-5 space-y-4 shadow-md"
                   >
                     <div className="flex items-center justify-between">
-                      <h3 className="font-bold text-base text-indigo-950">
-                        🏢 Registra o Collega un tuo Immobile ({user.anonymousCode})
-                      </h3>
+                      <div>
+                        <h3 className="font-bold text-base text-indigo-950">
+                          🏢 Carica il tuo Immobile inserendo l’Indirizzo ({user.anonymousCode})
+                        </h3>
+                        <p className="text-xs text-slate-500">
+                          Inserisci via, numero civico e città: se esistono già recensioni su questo indirizzo esatto, verranno collegate automaticamente.
+                        </p>
+                      </div>
                       <button
                         type="button"
                         onClick={() => setShowAddLandlordProp(false)}
@@ -2043,35 +2237,55 @@
                       </button>
                     </div>
 
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
                       <input
                         type="text"
                         required
                         value={newLandlordCity}
                         onChange={(e) => setNewLandlordCity(e.target.value)}
-                        placeholder="Città (es. Pavia)"
+                        placeholder="Città (es. Pavia) *"
                         className="p-2.5 border border-slate-300 rounded-xl text-xs"
                       />
                       <input
                         type="text"
                         required
-                        value={newLandlordAddress}
-                        onChange={(e) => setNewLandlordAddress(e.target.value)}
-                        placeholder="Via e Civico (es. Via Ferrata 14)"
+                        value={newLandlordStreet}
+                        onChange={(e) => setNewLandlordStreet(e.target.value)}
+                        placeholder="Via / Piazza (es. Via Ferrata) *"
                         className="p-2.5 border border-slate-300 rounded-xl text-xs"
                       />
                       <input
                         type="text"
-                        value={newLandlordTitle}
-                        onChange={(e) => setNewLandlordTitle(e.target.value)}
-                        placeholder="Titolo immobile (es. Bilocale 2° piano)"
+                        required
+                        value={newLandlordCivic}
+                        onChange={(e) => setNewLandlordCivic(e.target.value)}
+                        placeholder="Numero Civico (es. 15) *"
+                        className="p-2.5 border border-slate-300 rounded-xl text-xs"
+                      />
+                      <input
+                        type="text"
+                        maxLength={5}
+                        value={newLandlordCap}
+                        onChange={(e) => setNewLandlordCap(e.target.value)}
+                        placeholder="CAP (es. 27100)"
                         className="p-2.5 border border-slate-300 rounded-xl text-xs"
                       />
                     </div>
 
+                    <div>
+                      <input
+                        type="text"
+                        value={newLandlordTitle}
+                        onChange={(e) => setNewLandlordTitle(e.target.value)}
+                        placeholder="Titolo immobile (es. Bilocale ristrutturato 2° piano)"
+                        className="w-full p-2.5 border border-slate-300 rounded-xl text-xs"
+                      />
+                    </div>
+
+                    {/* PUNTO 3: Alert indirizzo esatto via + civico + città */}
                     {matchingPropsForAddLandlord.length > 0 && (
                       <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-xs text-amber-950 font-semibold">
-                        🔔 Un tuo affittuario ha già fatto una recensione su "{matchingPropsForAddLandlord[0].address}"! Clicca conferma per collegare questa scheda al tuo profilo e rispondere subito.
+                        🔔 Un tuo affittuario ha già fatto una recensione su "{matchingPropsForAddLandlord[0].address}"! Salvando l’immobile la scheda verrà collegata subito al tuo profilo per permetterti di rispondere.
                       </div>
                     )}
 
@@ -2087,9 +2301,7 @@
                         type="submit"
                         className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold"
                       >
-                        {matchingPropsForAddLandlord.length > 0
-                          ? 'Collega Immobile Esistente e Rispondi'
-                          : 'Salva Immobile'}
+                        Salva Immobile
                       </button>
                     </div>
                   </form>
@@ -2112,7 +2324,7 @@
                           Scrivi una Recensione Verificata
                         </h2>
                         <p className="text-xs text-slate-500 mt-0.5">
-                          Inserisci i dati dell’immobile: se esiste già nel portale ti proporremo automaticamente di collegare la recensione alla scheda esistente.
+                          Inserisci città, via e numero civico esatto dell’immobile.
                         </p>
                       </div>
                       <button
@@ -2124,13 +2336,13 @@
                       </button>
                     </div>
 
-                    {/* 1. RILEVAMENTO AUTOMATICO IMMOBILE (ZERO MENU A TENDINA INFINITO) */}
+                    {/* 1. IDENTIFICAZIONE IMMOBILE */}
                     <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-3">
                       <div className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                        1. Identificazione Immobile (Riconoscimento Automatico Anti-Duplicati)
+                        1. Identificazione Esatta Immobile (Via + Civico + Città)
                       </div>
 
-                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                      <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
                         <div>
                           <label className="block text-xs font-bold text-slate-700 mb-1">Città *</label>
                           <input
@@ -2141,35 +2353,49 @@
                               setReviewCity(e.target.value);
                               setForceCreateNewProperty(false);
                             }}
-                            placeholder="Es. Pavia, Milano, Bologna..."
+                            placeholder="Es. Pavia"
                             className="w-full p-2 border border-slate-300 rounded-lg text-xs bg-white"
                           />
                         </div>
 
                         <div>
-                          <label className="block text-xs font-bold text-slate-700 mb-1">Via / Indirizzo *</label>
+                          <label className="block text-xs font-bold text-slate-700 mb-1">Via / Piazza *</label>
                           <input
                             type="text"
                             required
-                            value={reviewAddress}
+                            value={reviewStreet}
                             onChange={(e) => {
-                              setReviewAddress(e.target.value);
+                              setReviewStreet(e.target.value);
                               setForceCreateNewProperty(false);
                             }}
-                            placeholder="Es. Via Ferrata 14"
+                            placeholder="Es. Via Ferrata"
                             className="w-full p-2 border border-slate-300 rounded-lg text-xs bg-white"
                           />
                         </div>
 
                         <div>
-                          <label className="block text-xs font-bold text-slate-700 mb-1">
-                            Scala / Piano / Interno (facoltativo)
-                          </label>
+                          <label className="block text-xs font-bold text-slate-700 mb-1">Numero Civico *</label>
                           <input
                             type="text"
-                            value={reviewUnitInfo}
-                            onChange={(e) => setReviewUnitInfo(e.target.value)}
-                            placeholder="Es. Scala B, 2° piano, Int. 4"
+                            required
+                            value={reviewCivic}
+                            onChange={(e) => {
+                              setReviewCivic(e.target.value);
+                              setForceCreateNewProperty(false);
+                            }}
+                            placeholder="Es. 14"
+                            className="w-full p-2 border border-slate-300 rounded-lg text-xs bg-white"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 mb-1">CAP</label>
+                          <input
+                            type="text"
+                            maxLength={5}
+                            value={reviewCap}
+                            onChange={(e) => setReviewCap(e.target.value)}
+                            placeholder="Es. 27100"
                             className="w-full p-2 border border-slate-300 rounded-lg text-xs bg-white"
                           />
                         </div>
@@ -2195,104 +2421,104 @@
                                 checked={forceCreateNewProperty}
                                 onChange={() => setForceCreateNewProperty(true)}
                               />
-                              Crea una nuova scheda separata (es. altro appartamento nello stesso palazzo)
+                              Crea una nuova scheda separata (altro interno nello stesso civico)
                             </label>
                           </div>
                         </div>
                       ) : (
-                        <div>
-                          <label className="block text-xs font-bold text-slate-700 mb-1">
-                            Descrizione breve immobile (es. Bilocale luminoso ristrutturato)
-                          </label>
-                          <input
-                            type="text"
-                            value={reviewPropTitle}
-                            onChange={(e) => setReviewPropTitle(e.target.value)}
-                            placeholder="Es. Bilocale ristrutturato vicino stazione"
-                            className="w-full p-2 border border-slate-300 rounded-lg text-xs bg-white"
-                          />
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                          <div>
+                            <label className="block text-xs font-bold text-slate-700 mb-1">
+                              Interno / Piano (facoltativo)
+                            </label>
+                            <input
+                              type="text"
+                              value={reviewUnitInfo}
+                              onChange={(e) => setReviewUnitInfo(e.target.value)}
+                              placeholder="Es. Scala B, 2° piano"
+                              className="w-full p-2 border border-slate-300 rounded-lg text-xs bg-white"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-bold text-slate-700 mb-1">
+                              Descrizione breve immobile
+                            </label>
+                            <input
+                              type="text"
+                              value={reviewPropTitle}
+                              onChange={(e) => setReviewPropTitle(e.target.value)}
+                              placeholder="Es. Bilocale ristrutturato vicino stazione"
+                              className="w-full p-2 border border-slate-300 rounded-lg text-xs bg-white"
+                            />
+                          </div>
                         </div>
                       )}
                     </div>
 
-                    {/* 2. STATO OCCUPAZIONE (DENTRO CASA VS EX INQUILINO) + NUCLEO + PERIODO SEPARATI */}
+                    {/* 2. STATO OCCUPAZIONE + NUCLEO + PERIODO + UTENZE */}
                     <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-4">
                       <div className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                        2. Stato Locazione, Nucleo Occupanti e Periodo (Voci Separate)
+                        2. Stato Locazione, Nucleo Occupanti e Periodo
                       </div>
 
-                      {/* Sei ancora dentro casa o hai già lasciato l'immobile? */}
-                      <div>
-                        <label className="block text-xs font-bold text-slate-800 mb-2">
-                          Vivi ancora in questa casa oppure hai già concluso l’affitto? *
-                        </label>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                          <button
-                            type="button"
-                            onClick={() => setReviewStillLivingHere(true)}
-                            className={`p-3 rounded-xl border-2 text-left text-xs transition ${
-                              reviewStillLivingHere
-                                ? 'border-sky-600 bg-sky-50 text-sky-950 font-bold'
-                                : 'border-slate-200 bg-white text-slate-700'
-                            }`}
-                          >
-                            <div>🏡 Sono ancora in affitto in questa casa</div>
-                            <p className="font-normal text-[11px] text-slate-500 mt-0.5">
-                              La voce "Restituzione caparra" verrà disattivata perché la locazione è ancora in corso.
-                            </p>
-                          </button>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <button
+                          type="button"
+                          onClick={() => setReviewStillLivingHere(true)}
+                          className={`p-3 rounded-xl border-2 text-left text-xs transition ${
+                            reviewStillLivingHere
+                              ? 'border-sky-600 bg-sky-50 text-sky-950 font-bold'
+                              : 'border-slate-200 bg-white text-slate-700'
+                          }`}
+                        >
+                          <div>🏡 Sono ancora in affitto in questa casa</div>
+                          <p className="font-normal text-[11px] text-slate-500 mt-0.5">
+                            La voce "Restituzione caparra" resta disattivata finché sei in casa.
+                          </p>
+                        </button>
 
-                          <button
-                            type="button"
-                            onClick={() => setReviewStillLivingHere(false)}
-                            className={`p-3 rounded-xl border-2 text-left text-xs transition ${
-                              !reviewStillLivingHere
-                                ? 'border-emerald-600 bg-emerald-50 text-emerald-950 font-bold'
-                                : 'border-slate-200 bg-white text-slate-700'
-                            }`}
-                          >
-                            <div>📦 Ho già lasciato la casa (Ex inquilino)</div>
-                            <p className="font-normal text-[11px] text-slate-500 mt-0.5">
-                              Attiva la valutazione obbligatoria anche sulla restituzione della caparra.
-                            </p>
-                          </button>
-                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setReviewStillLivingHere(false)}
+                          className={`p-3 rounded-xl border-2 text-left text-xs transition ${
+                            !reviewStillLivingHere
+                              ? 'border-emerald-600 bg-emerald-50 text-emerald-950 font-bold'
+                              : 'border-slate-200 bg-white text-slate-700'
+                          }`}
+                        >
+                          <div>📦 Ho già lasciato la casa (Ex inquilino)</div>
+                          <p className="font-normal text-[11px] text-slate-500 mt-0.5">
+                            Attiva anche la valutazione obbligatoria sulla restituzione caparra.
+                          </p>
+                        </button>
                       </div>
 
-                      {/* Nucleo Occupanti (Menu a tendina + Altro) & Periodo separati */}
                       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                         <div>
-                          <label className="block text-xs font-bold text-slate-700 mb-1">
-                            Nucleo / Occupanti *
-                          </label>
+                          <label className="block text-xs font-bold text-slate-700 mb-1">Nucleo / Occupanti *</label>
                           <select
                             value={reviewOccupantsSelect}
                             onChange={(e) => setReviewOccupantsSelect(e.target.value)}
                             className="w-full p-2 border border-slate-300 rounded-lg text-xs bg-white"
                           >
                             {OCCUPANTS_OPTIONS.map((opt) => (
-                              <option key={opt} value={opt}>
-                                {opt}
-                              </option>
+                              <option key={opt} value={opt}>{opt}</option>
                             ))}
                           </select>
-
                           {reviewOccupantsSelect === 'Altro' && (
                             <input
                               type="text"
                               required
                               value={reviewOccupantsCustom}
                               onChange={(e) => setReviewOccupantsCustom(e.target.value)}
-                              placeholder="Specifica il nucleo (es. 2 adulti + 1 nonno)..."
+                              placeholder="Specifica il nucleo..."
                               className="w-full mt-2 p-2 border border-emerald-400 rounded-lg text-xs bg-white"
                             />
                           )}
                         </div>
 
                         <div>
-                          <label className="block text-xs font-bold text-slate-700 mb-1">
-                            Periodo di permanenza *
-                          </label>
+                          <label className="block text-xs font-bold text-slate-700 mb-1">Periodo di permanenza *</label>
                           <div className="flex items-center gap-2">
                             <input
                               type="text"
@@ -2333,7 +2559,6 @@
                         </div>
                       </div>
 
-                      {/* 3. RIPARTIZIONE UTENZE: CONDOMINIALE VS AUTONOMA (INTESTATA) */}
                       <div className="pt-2 border-t border-slate-200 space-y-2.5">
                         <div className="text-xs font-bold text-slate-800">
                           Ripartizione Utenze & Spese (Condominiale vs Autonoma intestata)
@@ -2381,7 +2606,7 @@
                       </div>
                     </div>
 
-                    {/* PARTE A: VOCI OBBLIGATORIE PROPRIETARIO (INCLUSA MUFFA & RESTITUZIONE CAPARRA CONDIZIONALE) */}
+                    {/* PARTE A: VOCI OBBLIGATORIE PROPRIETARIO */}
                     <div className="space-y-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <h3 className="text-sm font-bold text-slate-900">
@@ -2404,7 +2629,7 @@
                                 <div>
                                   <span className="font-bold">{crit.label}</span>
                                   <p className="text-[11px] text-sky-700 mt-0.5">
-                                    Voce disattivata ed esclusa dal calcolo della media perché hai selezionato "Sono ancora in affitto in questa casa".
+                                    Voce disattivata perché hai selezionato "Sono ancora in affitto in questa casa".
                                   </p>
                                 </div>
                                 <span className="px-2.5 py-1 rounded-full bg-sky-200 text-sky-950 font-bold text-[11px]">
@@ -2468,7 +2693,7 @@
 
                               {tooShort && aiStatus.isClean && (
                                 <p className="text-[11px] text-amber-700 mt-1">
-                                  ⚠️ Inserisci ancora {15 - current.reason.trim().length} caratteri per completare la giustificazione obbligatoria.
+                                  ⚠️ Inserisci ancora {15 - current.reason.trim().length} caratteri per completare la giustificazione.
                                 </p>
                               )}
 
@@ -2650,7 +2875,7 @@
                       )}
                     </div>
 
-                    {/* RIEPILOGO COMPLESSIVO + FILTRO IA ATTIVO IN TEMPO REALE */}
+                    {/* RIEPILOGO COMPLESSIVO + MANLEVA */}
                     <div className="space-y-3 pt-2 border-t border-slate-200">
                       <div>
                         <label className="block text-xs font-bold text-slate-800 mb-1">
@@ -2663,28 +2888,6 @@
                           placeholder="Riassumi in modo chiaro e oggettivo i punti di forza e le criticità riscontrate..."
                           className="w-full p-3 border border-slate-300 rounded-xl text-xs focus:ring-2 focus:ring-emerald-500 focus:outline-none"
                         />
-
-                        {(() => {
-                          const summaryCheck = analyzeTextWithAI(reviewSummary, {
-                            minChars: 15,
-                            requireMinChars: false
-                          });
-                          if (!summaryCheck.isClean) {
-                            return (
-                              <div className="mt-2 p-2.5 bg-red-100 border border-red-300 rounded-lg text-xs text-red-900 flex flex-wrap items-center justify-between gap-2">
-                                <span className="font-medium">🛡️ {summaryCheck.issues.join(' ')}</span>
-                                <button
-                                  type="button"
-                                  onClick={() => setReviewSummary(sanitizeTextWithAI(reviewSummary))}
-                                  className="px-2.5 py-1 bg-red-700 text-white rounded-md font-semibold hover:bg-red-800 text-[11px]"
-                                >
-                                  ✨ Correggi con IA
-                                </button>
-                              </div>
-                            );
-                          }
-                          return null;
-                        })()}
                       </div>
 
                       <label className="flex items-start gap-2.5 p-3.5 rounded-xl bg-slate-100 border border-slate-300 cursor-pointer">
@@ -2695,7 +2898,7 @@
                           className="mt-0.5 rounded text-emerald-600"
                         />
                         <span className="text-xs text-slate-700 leading-relaxed">
-                          <strong>Dichiarazione di Assunzione di Responsabilità e Manleva:</strong> Dichiaro sotto la mia esclusiva responsabilità civile e penale che quanto riportato corrisponde a fatti reali da me vissuti, privo di espressioni diffamatorie o dati identificativi non autorizzati di terzi. Manlevo espressamente <strong>CasaChiara</strong> da ogni responsabilità relativa al contenuto pubblicato nonché da eventuali contestazioni o comportamenti ritorsivi intercorrenti tra locatore e conduttore.
+                          <strong>Dichiarazione di Assunzione di Responsabilità e Manleva:</strong> Dichiaro sotto la mia esclusiva responsabilità civile e penale che quanto riportato corrisponde a fatti reali da me vissuti, privo di espressioni diffamatorie o dati identificativi non autorizzati di terzi. Manlevo espressamente <strong>CasaChiara</strong> da ogni responsabilità relativa al contenuto pubblicato.
                         </span>
                       </label>
 
@@ -2725,387 +2928,393 @@
                 )}
 
                 {/* ============================================================
-                    ELENCO SCHEDE IMMOBILI
+                    ELENCO SCHEDE IMMOBILI + BADGE BUON LOCATORE (PUNTO 4)
                    ============================================================ */}
                 <div className="space-y-4">
-                  {filteredProperties.map((prop) => {
+                  {filteredProperties.map((prop, propIdx) => {
                     const isExpanded = expandedPropertyId === prop.id;
                     const isOwnedByCurrentLandlord =
                       user.role === 'landlord' && user.landlordId === prop.landlordId;
-                    const isUnclaimed = prop.landlordId === 'UNCLAIMED';
+                    const goodBadge = evaluateGoodLandlordBadge(prop);
 
                     return (
-                      <div
-                        key={prop.id}
-                        className={`bg-white rounded-2xl border shadow-xs overflow-hidden transition ${
-                          isOwnedByCurrentLandlord ? 'border-indigo-400 ring-2 ring-indigo-100' : 'border-slate-200'
-                        }`}
-                      >
-                        {/* BANNER EVIDENZIATO PER IL LOCATORE QUANDO SI PARLA DI CASA SUA */}
-                        {isOwnedByCurrentLandlord && (
-                          <div className="bg-indigo-600 text-white px-5 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2">
-                            <span className="font-bold">
-                              🏢 Tuo Immobile Verificato ({user.anonymousCode}) — Si parla di casa tua! Puoi leggere le recensioni e pubblicare una replica ufficiale.
-                            </span>
-                            {!isExpanded && (
-                              <button
-                                type="button"
-                                onClick={() => setExpandedPropertyId(prop.id)}
-                                className="px-3 py-1 bg-white text-indigo-700 font-bold rounded-lg hover:bg-indigo-50"
-                              >
-                                Apri e rispondi ora →
-                              </button>
-                            )}
-                          </div>
-                        )}
-
-                        <div className="p-5">
-                          <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
-                            <div className="space-y-2">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="text-[11px] font-bold uppercase tracking-wide px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700">
-                                  {prop.propertyType}
-                                </span>
-                                <span className="text-xs text-slate-500">📍 {prop.address}</span>
-                              </div>
-
-                              <h3 className="text-lg font-bold text-slate-900">{prop.title}</h3>
-
-                              {/* Indicatori economici e ripartizione utenze (Condominiale vs Autonoma) */}
-                              <div className="flex flex-wrap items-center gap-2 pt-1">
-                                <span className="inline-flex items-center gap-1 text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 px-2.5 py-1 rounded-lg">
-                                  💶 {prop.rent}€/mese{' '}
-                                  {prop.condoFees > 0 ? `+ ${prop.condoFees}€ cond.` : '(tutto incluso)'}
-                                </span>
-
-                                {prop.utilitiesSplit && (
-                                  <>
-                                    <span className="text-xs bg-sky-50 text-sky-900 border border-sky-200 px-2 py-1 rounded-lg">
-                                      💧 Acqua: <strong>{prop.utilitiesSplit.acqua}</strong>
-                                    </span>
-                                    <span className="text-xs bg-orange-50 text-orange-900 border border-orange-200 px-2 py-1 rounded-lg">
-                                      🔥 Risc.: <strong>{prop.utilitiesSplit.riscaldamento}</strong>
-                                    </span>
-                                    <span className="text-xs bg-amber-50 text-amber-900 border border-amber-200 px-2 py-1 rounded-lg">
-                                      ⚡ Luce: <strong>{prop.utilitiesSplit.luce}</strong>
-                                    </span>
-                                  </>
-                                )}
-
-                                <span
-                                  className={`inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-lg border ${
-                                    prop.conguaglioBehavior.includes('extra')
-                                      ? 'bg-red-50 text-red-800 border-red-200'
-                                      : 'bg-slate-50 text-slate-700 border-slate-200'
-                                  }`}
-                                >
-                                  📄 Conguaglio: {prop.conguaglioBehavior}
-                                </span>
-                              </div>
-                            </div>
-
-                            {/* BOX DOPPIA STELLA */}
-                            <div className="flex flex-wrap sm:flex-nowrap items-stretch gap-2.5 shrink-0">
-                              <div className="bg-amber-50/80 border border-amber-200 rounded-xl px-3.5 py-2.5 flex flex-col justify-between min-w-[148px]">
-                                <span className="text-[11px] font-bold uppercase tracking-wider text-amber-900">
-                                  👤 {t.ownerScoreLabel}
-                                </span>
-                                <div className="mt-1">
-                                  <StarDisplay rating={prop.ownerRating} size={15} />
-                                </div>
-                                <span className="text-[10px] text-amber-800 mt-0.5">
-                                  Recensioni verificate ({prop.reviewsCount})
-                                </span>
-                              </div>
-
-                              <div className="bg-indigo-50/70 border border-indigo-200 rounded-xl px-3.5 py-2.5 flex flex-col justify-between min-w-[148px]">
-                                <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-900">
-                                  📍 {t.contextScoreLabel}
-                                </span>
-                                <div className="mt-1">
-                                  {prop.contextRating !== null ? (
-                                    <StarDisplay rating={prop.contextRating} size={15} />
-                                  ) : (
-                                    <span className="text-xs font-bold text-indigo-400">
-                                      {t.notRated} (non valutato)
-                                    </span>
-                                  )}
-                                </div>
-                                <span className="text-[10px] text-indigo-700 mt-0.5">
-                                  Quartiere, servizi, vicini & rete
-                                </span>
-                              </div>
-                            </div>
-                          </div>
-
-                          <div className="mt-4 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex items-center gap-2 text-xs text-slate-500">
-                              <span>
-                                Gestore/Proprietario: <strong className="text-slate-700">{prop.landlordName}</strong>
+                      <React.Fragment key={prop.id}>
+                        <div
+                          className={`bg-white rounded-2xl border shadow-xs overflow-hidden transition ${
+                            isOwnedByCurrentLandlord ? 'border-indigo-400 ring-2 ring-indigo-100' : 'border-slate-200'
+                          }`}
+                        >
+                          {/* BANNER EVIDENZIATO PER IL LOCATORE QUANDO L'IMMOBILE È COLLEGATO */}
+                          {isOwnedByCurrentLandlord && (
+                            <div className="bg-indigo-600 text-white px-5 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-bold">
+                                🏢 Tuo Immobile Verificato ({user.anonymousCode}) — Stato Badge Buon Locatore: {goodBadge.label} ({goodBadge.progress}%)
                               </span>
-                              {user.role === 'landlord' && isUnclaimed && (
+                              {!isExpanded && (
                                 <button
                                   type="button"
-                                  onClick={() => handleClaimProperty(prop.id)}
-                                  className="px-2.5 py-1 bg-indigo-100 hover:bg-indigo-200 text-indigo-800 font-bold rounded-lg"
+                                  onClick={() => setExpandedPropertyId(prop.id)}
+                                  className="px-3 py-1 bg-white text-indigo-700 font-bold rounded-lg hover:bg-indigo-50"
                                 >
-                                  + Rivendica come mio immobile
+                                  Apri e rispondi ora →
                                 </button>
                               )}
                             </div>
+                          )}
 
-                            <button
-                              onClick={() => setExpandedPropertyId(isExpanded ? null : prop.id)}
-                              className="text-xs font-bold text-emerald-700 hover:text-emerald-800"
-                            >
-                              {isExpanded
-                                ? '▲ Nascondi dettagli e giustificazioni'
-                                : `▼ Leggi le ${prop.reviews.length} recensioni e motivazioni stelle`}
-                            </button>
-                          </div>
-                        </div>
+                          <div className="p-5">
+                            <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
+                              <div className="space-y-2">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="text-[11px] font-bold uppercase tracking-wide px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700">
+                                    {prop.propertyType}
+                                  </span>
+                                  <span className="text-xs text-slate-500">📍 {prop.address}</span>
+                                  {/* PUNTO 4: BADGE BUON LOCATORE CON TOOLTIP ESPLICATIVO */}
+                                  {goodBadge.qualified ? (
+                                    <span
+                                      title={goodBadge.detail}
+                                      className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-amber-950 text-[11px] font-extrabold cursor-help"
+                                    >
+                                      🏅 Badge Buon Locatore
+                                    </span>
+                                  ) : (
+                                    <span
+                                      title={goodBadge.detail}
+                                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 text-[10px] cursor-help"
+                                    >
+                                      ℹ️ Badge Buon Locatore: {goodBadge.label}
+                                    </span>
+                                  )}
+                                </div>
 
-                        {/* DETTAGLIO RECENSIONI ESPANDIBILE */}
-                        {isExpanded && (
-                          <div className="bg-slate-50 border-t border-slate-200 p-5 space-y-4">
-                            {prop.reviews.length === 0 ? (
-                              <p className="text-xs text-slate-500">
-                                Nessuna recensione ancora pubblicata per questo immobile.
-                              </p>
-                            ) : (
-                              prop.reviews.map((rev) => {
-                                const isAuthorOfReview =
-                                  user.role !== 'guest' &&
-                                  (rev.authorCode === user.anonymousCode || rev.authorEmail === user.email);
-                                const isEditingReply = !!editingReplyIds[rev.id];
+                                <h3 className="text-lg font-bold text-slate-900">{prop.title}</h3>
 
-                                return (
-                                  <div
-                                    key={rev.id}
-                                    className="bg-white rounded-xl border border-slate-200 p-4 space-y-4 shadow-2xs"
+                                <div className="flex flex-wrap items-center gap-2 pt-1">
+                                  <span className="inline-flex items-center gap-1 text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 px-2.5 py-1 rounded-lg">
+                                    💶 {prop.rent}€/mese{' '}
+                                    {prop.condoFees > 0 ? `+ ${prop.condoFees}€ cond.` : '(tutto incluso)'}
+                                  </span>
+
+                                  {prop.utilitiesSplit && (
+                                    <>
+                                      <span className="text-xs bg-sky-50 text-sky-900 border border-sky-200 px-2 py-1 rounded-lg">
+                                        💧 Acqua: <strong>{prop.utilitiesSplit.acqua}</strong>
+                                      </span>
+                                      <span className="text-xs bg-orange-50 text-orange-900 border border-orange-200 px-2 py-1 rounded-lg">
+                                        🔥 Risc.: <strong>{prop.utilitiesSplit.riscaldamento}</strong>
+                                      </span>
+                                      <span className="text-xs bg-amber-50 text-amber-900 border border-amber-200 px-2 py-1 rounded-lg">
+                                        ⚡ Luce: <strong>{prop.utilitiesSplit.luce}</strong>
+                                      </span>
+                                    </>
+                                  )}
+
+                                  <span
+                                    className={`inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-lg border ${
+                                      prop.conguaglioBehavior.includes('extra')
+                                        ? 'bg-red-50 text-red-800 border-red-200'
+                                        : 'bg-slate-50 text-slate-700 border-slate-200'
+                                    }`}
                                   >
-                                    {/* Header singola recensione con Codice Utente Anonimo + Badge Stato Occupazione */}
-                                    <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-3">
-                                      <div className="space-y-1">
-                                        <div className="flex flex-wrap items-center gap-2">
-                                          <span className="font-mono font-bold text-sm text-slate-900 bg-slate-100 px-2 py-0.5 rounded">
-                                            Utente {rev.authorCode}
-                                          </span>
-                                          <span
-                                            className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
-                                              rev.stillLivingHere
-                                                ? 'bg-sky-100 text-sky-900'
-                                                : 'bg-emerald-100 text-emerald-900'
-                                            }`}
-                                          >
-                                            {rev.stillLivingHere
-                                              ? '🏡 Inquilino attuale (ancora in casa)'
-                                              : '📦 Ex inquilino (contratto concluso)'}
-                                          </span>
-                                        </div>
-                                        <div className="text-xs text-slate-500">
-                                          Periodo: <strong>{rev.period}</strong> • Contratto: {rev.contractType} • Nucleo: <strong>{rev.occupants}</strong>
-                                        </div>
+                                    📄 Conguaglio: {prop.conguaglioBehavior}
+                                  </span>
+                                </div>
+                              </div>
 
-                                        {rev.utilitiesSplit && (
-                                          <div className="flex flex-wrap gap-1.5 pt-1 text-[11px]">
-                                            <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700">
-                                              💧 Acqua: <strong>{rev.utilitiesSplit.acqua}</strong>
-                                            </span>
-                                            <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700">
-                                              🔥 Riscaldamento: <strong>{rev.utilitiesSplit.riscaldamento}</strong>
-                                            </span>
-                                            <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700">
-                                              ⚡ Luce: <strong>{rev.utilitiesSplit.luce}</strong>
-                                            </span>
-                                            <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700">
-                                              🗑️ TARI: <strong>{rev.utilitiesSplit.tari}</strong>
-                                            </span>
-                                          </div>
-                                        )}
-                                      </div>
+                              {/* BOX DOPPIA STELLA */}
+                              <div className="flex flex-wrap sm:flex-nowrap items-stretch gap-2.5 shrink-0">
+                                <div className="bg-amber-50/80 border border-amber-200 rounded-xl px-3.5 py-2.5 flex flex-col justify-between min-w-[148px]">
+                                  <span className="text-[11px] font-bold uppercase tracking-wider text-amber-900">
+                                    👤 {t.ownerScoreLabel}
+                                  </span>
+                                  <div className="mt-1">
+                                    <StarDisplay rating={prop.ownerRating} size={15} />
+                                  </div>
+                                  <span className="text-[10px] text-amber-800 mt-0.5">
+                                    Recensioni verificate ({prop.reviewsCount})
+                                  </span>
+                                </div>
 
-                                      <div className="flex items-center gap-3">
-                                        <div className="text-right">
-                                          <div className="text-[10px] font-bold uppercase text-amber-800">
-                                            Proprietario
-                                          </div>
-                                          <StarDisplay rating={rev.ownerRating} size={14} />
-                                        </div>
-                                        <div className="text-right pl-3 border-l border-slate-200">
-                                          <div className="text-[10px] font-bold uppercase text-indigo-800">
-                                            Zona & Contesto
-                                          </div>
-                                          {rev.contextRating !== null ? (
-                                            <StarDisplay rating={rev.contextRating} size={14} />
-                                          ) : (
-                                            <span className="text-xs text-slate-400 font-medium">N.D.</span>
-                                          )}
-                                        </div>
-                                      </div>
-                                    </div>
-
-                                    <p className="text-sm text-slate-800 font-medium">“{rev.summary}”</p>
-
-                                    {/* Eventuali foto allegate dall'utente */}
-                                    {rev.photos && rev.photos.length > 0 && (
-                                      <div className="flex flex-wrap gap-2">
-                                        {rev.photos.map((ph, pIdx) => (
-                                          <img
-                                            key={pIdx}
-                                            src={ph.dataUrl}
-                                            alt={ph.name}
-                                            className="w-24 h-24 object-cover rounded-xl border border-slate-200"
-                                          />
-                                        ))}
-                                      </div>
+                                <div className="bg-indigo-50/70 border border-indigo-200 rounded-xl px-3.5 py-2.5 flex flex-col justify-between min-w-[148px]">
+                                  <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-900">
+                                    📍 {t.contextScoreLabel}
+                                  </span>
+                                  <div className="mt-1">
+                                    {prop.contextRating !== null ? (
+                                      <StarDisplay rating={prop.contextRating} size={15} />
+                                    ) : (
+                                      <span className="text-xs font-bold text-indigo-400">
+                                        {t.notRated} (non valutato)
+                                      </span>
                                     )}
+                                  </div>
+                                  <span className="text-[10px] text-indigo-700 mt-0.5">
+                                    Quartiere, servizi, vicini & rete
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
 
-                                    {/* Griglia Giustificazioni Proprietario */}
-                                    <div>
-                                      <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
-                                        Dettaglio e Giustificazioni Voto Proprietario
-                                      </h4>
-                                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                                        {rev.ownerDetails.map((d, idx) => (
-                                          <div
-                                            key={idx}
-                                            className="p-2.5 rounded-lg bg-amber-50/40 border border-amber-100 text-xs"
-                                          >
-                                            <div className="flex items-center justify-between font-bold text-slate-800 mb-1">
-                                              <span>{d.label}</span>
-                                              <span className="text-amber-700">{d.score}/5 ★</span>
-                                            </div>
-                                            <p className="text-slate-600 leading-relaxed">{d.reason}</p>
+                            {/* PUNTO 8: NESSUN PULSANTE "RIVENDICA" QUI */}
+                            <div className="mt-4 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex items-center gap-2 text-xs text-slate-500">
+                                <span>
+                                  Gestore/Proprietario: <strong className="text-slate-700">{prop.landlordName}</strong>
+                                </span>
+                              </div>
+
+                              <button
+                                onClick={() => setExpandedPropertyId(isExpanded ? null : prop.id)}
+                                className="text-xs font-bold text-emerald-700 hover:text-emerald-800"
+                              >
+                                {isExpanded
+                                  ? '▲ Nascondi dettagli e giustificazioni'
+                                  : `▼ Leggi le ${prop.reviews.length} recensioni e motivazioni stelle`}
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* DETTAGLIO RECENSIONI ESPANDIBILE */}
+                          {isExpanded && (
+                            <div className="bg-slate-50 border-t border-slate-200 p-5 space-y-4">
+                              {prop.reviews.length === 0 ? (
+                                <p className="text-xs text-slate-500">
+                                  Nessuna recensione ancora pubblicata per questo immobile.
+                                </p>
+                              ) : (
+                                prop.reviews.map((rev) => {
+                                  const isAuthorOfReview =
+                                    user.role !== 'guest' &&
+                                    (rev.authorCode === user.anonymousCode || rev.authorEmail === user.email);
+                                  const isEditingReply = !!editingReplyIds[rev.id];
+
+                                  return (
+                                    <div
+                                      key={rev.id}
+                                      className="bg-white rounded-xl border border-slate-200 p-4 space-y-4 shadow-2xs"
+                                    >
+                                      <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-3">
+                                        <div className="space-y-1">
+                                          <div className="flex flex-wrap items-center gap-2">
+                                            <span className="font-mono font-bold text-sm text-slate-900 bg-slate-100 px-2 py-0.5 rounded">
+                                              Utente {rev.authorCode}
+                                            </span>
+                                            <span
+                                              className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
+                                                rev.stillLivingHere
+                                                  ? 'bg-sky-100 text-sky-900'
+                                                  : 'bg-emerald-100 text-emerald-900'
+                                              }`}
+                                            >
+                                              {rev.stillLivingHere
+                                                ? '🏡 Inquilino attuale (ancora in casa)'
+                                                : '📦 Ex inquilino (contratto concluso)'}
+                                            </span>
                                           </div>
-                                        ))}
-                                      </div>
-                                    </div>
+                                          <div className="text-xs text-slate-500">
+                                            Periodo: <strong>{rev.period}</strong> • Contratto: {rev.contractType} • Nucleo: <strong>{rev.occupants}</strong>
+                                          </div>
+                                        </div>
 
-                                    {/* Eventuali Giustificazioni Secondarie */}
-                                    {rev.contextDetails && rev.contextDetails.length > 0 && (
+                                        <div className="flex items-center gap-3">
+                                          <div className="text-right">
+                                            <div className="text-[10px] font-bold uppercase text-amber-800">
+                                              Proprietario
+                                            </div>
+                                            <StarDisplay rating={rev.ownerRating} size={14} />
+                                          </div>
+                                          <div className="text-right pl-3 border-l border-slate-200">
+                                            <div className="text-[10px] font-bold uppercase text-indigo-800">
+                                              Zona & Contesto
+                                            </div>
+                                            {rev.contextRating !== null ? (
+                                              <StarDisplay rating={rev.contextRating} size={14} />
+                                            ) : (
+                                              <span className="text-xs text-slate-400 font-medium">N.D.</span>
+                                            )}
+                                          </div>
+                                        </div>
+                                      </div>
+
+                                      <p className="text-sm text-slate-800 font-medium">“{rev.summary}”</p>
+
+                                      {rev.photos && rev.photos.length > 0 && (
+                                        <div className="flex flex-wrap gap-2">
+                                          {rev.photos.map((ph, pIdx) => (
+                                            <img
+                                              key={pIdx}
+                                              src={ph.dataUrl}
+                                              alt={ph.name}
+                                              className="w-24 h-24 object-cover rounded-xl border border-slate-200"
+                                            />
+                                          ))}
+                                        </div>
+                                      )}
+
                                       <div>
-                                        <h4 className="text-xs font-bold uppercase tracking-wider text-indigo-700 mb-2">
-                                          Note Facoltative su Quartiere, Servizi & Comodità, Vicinato e Connessione
+                                        <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
+                                          Dettaglio e Giustificazioni Voto Proprietario
                                         </h4>
                                         <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                                          {rev.contextDetails.map((c, idx) => (
+                                          {rev.ownerDetails.map((d, idx) => (
                                             <div
                                               key={idx}
-                                              className="p-2.5 rounded-lg bg-indigo-50/40 border border-indigo-100 text-xs"
+                                              className="p-2.5 rounded-lg bg-amber-50/40 border border-amber-100 text-xs"
                                             >
-                                              <div className="flex items-center justify-between font-bold text-indigo-950 mb-1">
-                                                <span>{c.label}</span>
-                                                <span className="text-indigo-700">{c.score}/5 ★</span>
+                                              <div className="flex items-center justify-between font-bold text-slate-800 mb-1">
+                                                <span>{d.label}</span>
+                                                <span className="text-amber-700">{d.score}/5 ★</span>
                                               </div>
-                                              <p className="text-slate-600 leading-relaxed">{c.reason}</p>
+                                              <p className="text-slate-600 leading-relaxed">{d.reason}</p>
                                             </div>
                                           ))}
                                         </div>
                                       </div>
-                                    )}
 
-                                    {/* Tasto Elimina visibile SOLO all'autore della recensione */}
-                                    {isAuthorOfReview && (
-                                      <div className="flex justify-end">
-                                        <button
-                                          type="button"
-                                          onClick={() => handleDeleteOwnReview(prop.id, rev.id)}
-                                          className="px-3 py-1.5 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 rounded-lg text-xs font-bold"
-                                        >
-                                          🗑️ Elimina la mia recensione
-                                        </button>
-                                      </div>
-                                    )}
-
-                                    {/* RISPOSTA UFFICIALE DEL LOCATORE (SEMPRE ACCESSIBILE E MODIFICABILE) */}
-                                    {rev.landlordReply && !isEditingReply ? (
-                                      <div className="p-3.5 rounded-xl bg-indigo-50 border border-indigo-200 text-xs space-y-2">
-                                        <div className="flex items-center justify-between">
-                                          <span className="font-bold text-indigo-900">
-                                            🏢 Risposta ufficiale del Locatore ({prop.landlordId}):
-                                          </span>
-                                          {isOwnedByCurrentLandlord && (
-                                            <button
-                                              type="button"
-                                              onClick={() => {
-                                                setReplyDrafts({ ...replyDrafts, [rev.id]: rev.landlordReply });
-                                                setEditingReplyIds({ ...editingReplyIds, [rev.id]: true });
-                                              }}
-                                              className="text-[11px] font-bold text-indigo-700 underline"
-                                            >
-                                              ✏️ Modifica risposta
-                                            </button>
-                                          )}
-                                        </div>
-                                        <p className="text-indigo-950">{rev.landlordReply}</p>
-                                      </div>
-                                    ) : (
-                                      isOwnedByCurrentLandlord && (
-                                        <div className="p-3.5 rounded-xl bg-indigo-50/70 border border-indigo-300 space-y-2.5">
-                                          <div className="text-xs font-bold text-indigo-950">
-                                            💬 Rispondi a questa recensione come Locatore Verificato ({user.anonymousCode})
+                                      {rev.contextDetails && rev.contextDetails.length > 0 && (
+                                        <div>
+                                          <h4 className="text-xs font-bold uppercase tracking-wider text-indigo-700 mb-2">
+                                            Note Facoltative su Quartiere, Servizi & Comodità, Vicinato e Connessione
+                                          </h4>
+                                          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                                            {rev.contextDetails.map((c, idx) => (
+                                              <div
+                                                key={idx}
+                                                className="p-2.5 rounded-lg bg-indigo-50/40 border border-indigo-100 text-xs"
+                                              >
+                                                <div className="flex items-center justify-between font-bold text-indigo-950 mb-1">
+                                                  <span>{c.label}</span>
+                                                  <span className="text-indigo-700">{c.score}/5 ★</span>
+                                                </div>
+                                                <p className="text-slate-600 leading-relaxed">{c.reason}</p>
+                                              </div>
+                                            ))}
                                           </div>
-                                          <textarea
-                                            rows={2}
-                                            value={replyDrafts[rev.id] || ''}
-                                            onChange={(e) =>
-                                              setReplyDrafts({ ...replyDrafts, [rev.id]: e.target.value })
-                                            }
-                                            placeholder="Scrivi qui la tua replica professionale ai punti segnalati dall’inquilino..."
-                                            className="w-full p-2.5 border border-indigo-300 rounded-lg text-xs bg-white"
-                                          />
-                                          <label className="flex items-start gap-2 text-[11px] text-slate-700 cursor-pointer">
-                                            <input
-                                              type="checkbox"
-                                              checked={!!replyLegalFlags[rev.id]}
-                                              onChange={(e) =>
-                                                setReplyLegalFlags({
-                                                  ...replyLegalFlags,
-                                                  [rev.id]: e.target.checked
-                                                })
-                                              }
-                                              className="mt-0.5"
-                                            />
-                                            <span>
-                                              Confermo di assumermi la piena responsabilità legale di questa replica e manlevo CasaChiara da ogni controversia tra le parti.
+                                        </div>
+                                      )}
+
+                                      {isAuthorOfReview && (
+                                        <div className="flex justify-end">
+                                          <button
+                                            type="button"
+                                            onClick={() => handleDeleteOwnReview(prop.id, rev.id)}
+                                            className="px-3 py-1.5 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 rounded-lg text-xs font-bold"
+                                          >
+                                            🗑️ Elimina la mia recensione
+                                          </button>
+                                        </div>
+                                      )}
+
+                                      {/* RISPOSTA UFFICIALE DEL LOCATORE */}
+                                      {rev.landlordReply && !isEditingReply ? (
+                                        <div className="p-3.5 rounded-xl bg-indigo-50 border border-indigo-200 text-xs space-y-2">
+                                          <div className="flex items-center justify-between">
+                                            <span className="font-bold text-indigo-900">
+                                              🏢 Risposta ufficiale del Locatore ({prop.landlordId}):
                                             </span>
-                                          </label>
-                                          {replyFeedback[rev.id] && (
-                                            <p className="text-xs text-red-700 font-semibold">
-                                              {replyFeedback[rev.id]}
-                                            </p>
-                                          )}
-                                          <div className="flex gap-2">
-                                            <button
-                                              type="button"
-                                              onClick={() => handlePublishLandlordReply(prop.id, rev.id)}
-                                              className="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold"
-                                            >
-                                              Pubblica Replica Ufficiale
-                                            </button>
-                                            {isEditingReply && (
+                                            {isOwnedByCurrentLandlord && (
                                               <button
                                                 type="button"
-                                                onClick={() =>
-                                                  setEditingReplyIds({ ...editingReplyIds, [rev.id]: false })
-                                                }
-                                                className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold"
+                                                onClick={() => {
+                                                  setReplyDrafts({ ...replyDrafts, [rev.id]: rev.landlordReply });
+                                                  setEditingReplyIds({ ...editingReplyIds, [rev.id]: true });
+                                                }}
+                                                className="text-[11px] font-bold text-indigo-700 underline"
                                               >
-                                                Annulla
+                                                ✏️ Modifica risposta
                                               </button>
                                             )}
                                           </div>
+                                          <p className="text-indigo-950">{rev.landlordReply}</p>
                                         </div>
-                                      )
-                                    )}
-                                  </div>
-                                );
-                              })
-                            )}
+                                      ) : (
+                                        isOwnedByCurrentLandlord && (
+                                          <div className="p-3.5 rounded-xl bg-indigo-50/70 border border-indigo-300 space-y-2.5">
+                                            <div className="text-xs font-bold text-indigo-950">
+                                              💬 Rispondi a questa recensione come Locatore Verificato ({user.anonymousCode})
+                                            </div>
+                                            <textarea
+                                              rows={2}
+                                              value={replyDrafts[rev.id] || ''}
+                                              onChange={(e) =>
+                                                setReplyDrafts({ ...replyDrafts, [rev.id]: e.target.value })
+                                              }
+                                              placeholder="Scrivi qui la tua replica professionale ai punti segnalati dall’inquilino..."
+                                              className="w-full p-2.5 border border-indigo-300 rounded-lg text-xs bg-white"
+                                            />
+                                            <label className="flex items-start gap-2 text-[11px] text-slate-700 cursor-pointer">
+                                              <input
+                                                type="checkbox"
+                                                checked={!!replyLegalFlags[rev.id]}
+                                                onChange={(e) =>
+                                                  setReplyLegalFlags({
+                                                    ...replyLegalFlags,
+                                                    [rev.id]: e.target.checked
+                                                  })
+                                                }
+                                                className="mt-0.5"
+                                              />
+                                              <span>
+                                                Confermo di assumermi la piena responsabilità legale di questa replica e manlevo CasaChiara da ogni controversia tra le parti.
+                                              </span>
+                                            </label>
+                                            {replyFeedback[rev.id] && (
+                                              <p className="text-xs text-red-700 font-semibold">
+                                                {replyFeedback[rev.id]}
+                                              </p>
+                                            )}
+                                            <div className="flex gap-2">
+                                              <button
+                                                type="button"
+                                                onClick={() => handlePublishLandlordReply(prop.id, rev.id)}
+                                                className="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold"
+                                              >
+                                                Pubblica Replica Ufficiale
+                                              </button>
+                                              {isEditingReply && (
+                                                <button
+                                                  type="button"
+                                                  onClick={() =>
+                                                    setEditingReplyIds({ ...editingReplyIds, [rev.id]: false })
+                                                  }
+                                                  className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold"
+                                                >
+                                                  Annulla
+                                                </button>
+                                              )}
+                                            </div>
+                                          </div>
+                                        )
+                                      )}
+                                    </div>
+                                  );
+                                })
+                              )}
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Inserzione In-Feed ogni 2 schede (solo utenti non PRO) */}
+                        {!isProUser && propIdx === 1 && (
+                          <div className="bg-emerald-950 text-white rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border border-emerald-800">
+                            <div>
+                              <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300">
+                                Spazio Sponsorizzato
+                              </span>
+                              <h4 className="font-bold text-sm mt-1">Trasloco o deposito mobili? Preventivo gratuito in 2 minuti</h4>
+                              <p className="text-xs text-emerald-200/80">Ditte selezionate nella tua città con copertura assicurativa inclusa.</p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setShowPremiumModal(true)}
+                              className="px-4 py-2 rounded-xl bg-emerald-400 text-slate-950 font-bold text-xs shrink-0"
+                            >
+                              Rimuovi Ads con PRO
+                            </button>
                           </div>
                         )}
-                      </div>
+                      </React.Fragment>
                     );
                   })}
                 </div>
@@ -3113,10 +3322,29 @@
             )}
 
             {/* ================================================================
-                SEZIONE 2: ANALIZZATORE CONTRATTI IA + CARICAMENTO INTERO PDF
+                SEZIONE 2: ANALIZZATORE CONTRATTI IA + PDF (PIANO PREMIUM PRO)
                ================================================================ */}
             {activeTab === 'contract' && (
               <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-5 shadow-xs">
+                {!isProUser && (
+                  <div className="p-4 rounded-2xl bg-slate-900 text-white border border-amber-400/50 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                    <div>
+                      <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded bg-amber-400 text-slate-950">
+                        ⭐ Funzione CasaChiara PRO
+                      </span>
+                      <h3 className="font-bold text-sm mt-1">Analisi Clausole Contratto IA (PDF & Testo)</h3>
+                      <p className="text-xs text-slate-300">Attiva CasaChiara Pro per scansionare l’intero PDF del contratto e individuare clausole nulle su caparra e tinteggiatura.</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowPremiumModal(true)}
+                      className="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-xs shrink-0"
+                    >
+                      🔒 Sblocca con CasaChiara PRO
+                    </button>
+                  </div>
+                )}
+
                 <div>
                   <h2 className="text-lg font-bold text-slate-900">
                     📄 Controllo Clausole Contratto d’Affitto con IA (Caricamento PDF o Testo)
@@ -3185,7 +3413,7 @@
                   onClick={() => analyzeContractTextContent(contractText)}
                   className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm rounded-xl"
                 >
-                  ✨ Analizza Clausole adesso
+                  {isProUser ? '✨ Analizza Clausole adesso' : '🔒 Sblocca Analisi Clausole (PRO)'}
                 </button>
 
                 {contractAnalysisResult && (
@@ -3223,19 +3451,76 @@
             )}
 
             {/* ================================================================
-                SEZIONE 3: VERBALE DI CONSEGNA CON FOTO E CONTATORI
+                SEZIONE 3: VERBALE CON FOTO + QUADRATO '+' + PDF SCARICABILE (PRO - PUNTO 9)
                ================================================================ */}
             {activeTab === 'handover' && (
               <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-5 shadow-xs">
+                {!isProUser && (
+                  <div className="p-4 rounded-2xl bg-slate-900 text-white border border-amber-400/50 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                    <div>
+                      <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded bg-amber-400 text-slate-950">
+                        ⭐ Funzione CasaChiara PRO
+                      </span>
+                      <h3 className="font-bold text-sm mt-1">Verbale Fotografico Salva-Caparra con Export PDF</h3>
+                      <p className="text-xs text-slate-300">Attiva CasaChiara Pro per allegare le foto delle stanze e scaricare subito il PDF ufficiale firmato.</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowPremiumModal(true)}
+                      className="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-xs shrink-0"
+                    >
+                      🔒 Sblocca con CasaChiara PRO
+                    </button>
+                  </div>
+                )}
+
                 <div>
                   <h2 className="text-lg font-bold text-slate-900">
-                    📸 Verbale di Consegna Salva-Caparra (Check-in / Check-out)
+                    📸 Verbale di Consegna / Riconsegna con Foto
                   </h2>
-                  <p className="text-xs text-slate-500">
-                    Registra letture contatori, mazzi di chiavi e stato di muri/vernice fresca stanza per stanza.
-                  </p>
+                  {/* Spiegazione chiara in alto a cosa serve questa sezione */}
+                  <div className="mt-2 p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-950 leading-relaxed">
+                    <strong>A cosa serve questa sezione?</strong><br />
+                    Serve a documentare con data certa, letture dei contatori e prove fotografiche lo stato reale di pareti, infissi e arredi al momento in cui entri o lasci l’appartamento. Cliccando su <strong>“Salva e Genera Verbale”</strong> ottieni subito il riepilogo completo e puoi <strong>scaricarlo in PDF</strong> per tutelare la tua caparra ed evitare contestazioni.
+                  </div>
                 </div>
 
+                {/* Intestazione Verbale */}
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Tipo di Verbale *</label>
+                    <select
+                      value={handoverType}
+                      onChange={(e) => setHandoverType(e.target.value)}
+                      className="w-full p-2.5 border border-slate-300 rounded-xl text-xs bg-white font-semibold"
+                    >
+                      <option value="Consegna Chiavi (Ingresso in casa)">Consegna Chiavi (Ingresso in casa)</option>
+                      <option value="Riconsegna Chiavi (Fine affitto)">Riconsegna Chiavi (Fine affitto)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Indirizzo Immobile *</label>
+                    <input
+                      type="text"
+                      value={handoverAddress}
+                      onChange={(e) => setHandoverAddress(e.target.value)}
+                      placeholder="es. Via Ferrata 15, Pavia"
+                      className="w-full p-2.5 border border-slate-300 rounded-xl text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Parti Presenti (Locatore / Affittuario)</label>
+                    <input
+                      type="text"
+                      value={handoverParties}
+                      onChange={(e) => setHandoverParties(e.target.value)}
+                      placeholder="es. Locatore LOC-... / Affittuario AFF-..."
+                      className="w-full p-2.5 border border-slate-300 rounded-xl text-xs"
+                    />
+                  </div>
+                </div>
+
+                {/* Contatori */}
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
                   <div>
                     <label className="block text-[11px] font-bold text-slate-600 mb-1">⚡ Contatore Luce</label>
@@ -3279,6 +3564,7 @@
                   </div>
                 </div>
 
+                {/* Stanze */}
                 <div className="space-y-3">
                   {handoverRooms.map((room, index) => (
                     <div
@@ -3320,6 +3606,46 @@
                   ))}
                 </div>
 
+                {/* QUADRATO CON IL '+' PER AGGIUNGERE LE FOTO AL VERBALE */}
+                <div className="space-y-2 pt-2 border-t border-slate-200">
+                  <label className="block text-xs font-bold text-slate-800">
+                    📷 Allega Foto delle Stanze, Contatori o Segni già presenti
+                  </label>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <input
+                      ref={handoverPhotoInputRef}
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      onChange={handleHandoverPhotosUpload}
+                      className="hidden"
+                    />
+                    {/* Riquadro quadrato con + */}
+                    <button
+                      type="button"
+                      onClick={() => handoverPhotoInputRef.current?.click()}
+                      className="w-24 h-24 rounded-2xl border-2 border-dashed border-emerald-500 bg-emerald-50/70 hover:bg-emerald-100 flex flex-col items-center justify-center text-emerald-700 transition cursor-pointer"
+                      title="Aggiungi foto al verbale"
+                    >
+                      <span className="text-3xl font-light leading-none">+</span>
+                      <span className="text-[10px] font-bold mt-1">Aggiungi Foto</span>
+                    </button>
+
+                    {handoverPhotos.map((ph, idx) => (
+                      <div key={idx} className="relative w-24 h-24 rounded-2xl overflow-hidden border border-slate-300 shadow-2xs">
+                        <img src={ph.dataUrl} alt={ph.name} className="w-full h-full object-cover" />
+                        <button
+                          type="button"
+                          onClick={() => setHandoverPhotos(handoverPhotos.filter((_, i) => i !== idx))}
+                          className="absolute top-1 right-1 bg-red-600 text-white rounded-full w-5 h-5 text-[10px] font-bold flex items-center justify-center"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
                   <button
                     onClick={() => setActiveTab('explore')}
@@ -3328,16 +3654,55 @@
                     ← Torna alla ricerca delle case
                   </button>
                   <button
-                    onClick={() => setHandoverSavedBanner(true)}
+                    type="button"
+                    onClick={handleSaveAndGenerateVerbale}
                     className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-xs"
                   >
-                    Salva e Genera Riepilogo Verbale
+                    {isProUser ? '✅ Salva e Genera Verbale' : '🔒 Sblocca e Genera Verbale (PRO)'}
                   </button>
                 </div>
 
-                {handoverSavedBanner && (
-                  <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-900 font-medium">
-                    ✓ Verbale aggiornato con contatori ({handoverMeters.electricity}, {handoverMeters.gas}, {handoverMeters.water}) e stato muri!
+                {/* DOCUMENTO GENERATO + PULSANTE SCARICA PDF */}
+                {generatedVerbaleDoc && (
+                  <div className="p-5 rounded-2xl border-2 border-emerald-600 bg-slate-50 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+                      <div>
+                        <span className="text-[11px] font-extrabold uppercase text-emerald-700">
+                          ✓ Verbale Generato con Successo
+                        </span>
+                        <h3 className="font-bold text-base text-slate-900">
+                          {generatedVerbaleDoc.type} — {generatedVerbaleDoc.address}
+                        </h3>
+                        <p className="text-xs text-slate-500">Data rilievo: {generatedVerbaleDoc.date} • Parti: {generatedVerbaleDoc.parties}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleDownloadVerbalePDF}
+                        className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow"
+                      >
+                        📥 Scarica PDF Verbale
+                      </button>
+                    </div>
+
+                    <div className="text-xs text-slate-700 space-y-1">
+                      <div>
+                        <strong>Contatori:</strong> Luce {generatedVerbaleDoc.meters.electricity} • Gas {generatedVerbaleDoc.meters.gas} • Acqua {generatedVerbaleDoc.meters.water} • Chiavi: {generatedVerbaleDoc.meters.keysCount}
+                      </div>
+                      <div>
+                        <strong>Stanze verificate:</strong> {generatedVerbaleDoc.rooms.length} • <strong>Foto allegate:</strong> {generatedVerbaleDoc.photos.length}
+                      </div>
+                    </div>
+
+                    {generatedVerbaleDoc.photos.length > 0 && (
+                      <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+                        {generatedVerbaleDoc.photos.map((ph, i) => (
+                          <div key={i} className="rounded-lg overflow-hidden border border-slate-200 bg-white">
+                            <img src={ph.dataUrl} alt={ph.name} className="w-full h-20 object-cover" />
+                            <div className="text-[10px] text-slate-500 px-1.5 py-0.5 truncate">Foto #{i + 1}</div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -3348,7 +3713,6 @@
                ================================================================ */}
             {activeTab === 'repairs' && (
               <div className="space-y-6">
-                {/* 4A. Guida completa ricercabile Affittuario vs Locatore */}
                 <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4 shadow-xs">
                   <div>
                     <h2 className="text-lg font-bold text-slate-900">
@@ -3404,7 +3768,7 @@
                   </div>
                 </div>
 
-                {/* 4B. Test Interattivo Muffa */}
+                {/* Test Interattivo Muffa */}
                 <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-5 shadow-xs">
                   <div>
                     <h3 className="text-base font-bold text-slate-900">
@@ -3472,22 +3836,238 @@
                     </p>
                     <button
                       type="button"
-                      onClick={() => {
-                        setModalFormSent(false);
-                        setActiveFooterModal('owner_search');
-                      }}
+                      onClick={() => setActiveTab('technicians')}
                       className="mt-1 inline-block text-xs font-bold text-amber-950 underline"
                     >
-                      🔧 Contatta una ditta anti-muffa o un imbianchino nella tua provincia →
+                      🔧 Cerca una ditta anti-muffa o un imbianchino inserendo il tuo CAP →
                     </button>
                   </div>
+                </div>
+              </div>
+            )}
+
+            {/* ================================================================
+                SEZIONE 5: RICERCA TECNICI PER CAP & CANDIDATURA PROFESSIONISTA (PUNTI 1 & 2)
+               ================================================================ */}
+            {activeTab === 'technicians' && (
+              <div className="space-y-6">
+                {/* Blocco Ricerca per CAP */}
+                <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4 shadow-xs">
+                  <div>
+                    <span className="text-[11px] font-bold uppercase px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                      Servizio 100% Gratuito
+                    </span>
+                    <h2 className="text-lg font-bold text-slate-900 mt-1">
+                      🛠️ Cerca Professionisti & Tecnici per CAP
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Inserisci il <strong>CAP</strong> dell’immobile per vedere subito tutti gli idraulici, elettricisti, tecnici tapparelle e manutentori attivi nella tua zona.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">Inserisci CAP (5 cifre)</label>
+                      <input
+                        type="text"
+                        maxLength={5}
+                        value={capSearchQuery}
+                        onChange={(e) => setCapSearchQuery(e.target.value)}
+                        placeholder="Es. 27100 o 20121"
+                        className="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-sm font-semibold bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">Professione</label>
+                      <select
+                        value={profCategoryFilter}
+                        onChange={(e) => setProfCategoryFilter(e.target.value)}
+                        className="w-full px-3.5 py-2 border border-slate-300 rounded-xl text-sm bg-white"
+                      >
+                        <option value="all">Tutte le professioni</option>
+                        <option value="Idraulico">Idraulico</option>
+                        <option value="Elettricista">Elettricista</option>
+                        <option value="Tapparelle e Infissi">Tapparelle e Infissi</option>
+                        <option value="Caldaista / Climatizzazione">Caldaista / Climatizzazione</option>
+                        <option value="Imbianchino / Antimuffa">Imbianchino / Antimuffa</option>
+                        <option value="Fabbro / Serrature">Fabbro / Serrature</option>
+                      </select>
+                    </div>
+                    <div className="flex items-end gap-2">
+                      {['27100', '20121', '26900'].map((sampleCap) => (
+                        <button
+                          key={sampleCap}
+                          type="button"
+                          onClick={() => setCapSearchQuery(sampleCap)}
+                          className="px-3 py-2 rounded-xl bg-white border border-slate-300 hover:border-emerald-500 text-xs font-bold text-slate-700"
+                        >
+                          CAP {sampleCap}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between text-xs text-slate-600">
+                    <span>
+                      {capSearchQuery.trim()
+                        ? `Professionisti disponibili nel CAP ${capSearchQuery.trim()}:`
+                        : 'Tutti i professionisti registrati:'}
+                    </span>
+                    <strong className="text-emerald-700">{filteredTechnicians.length} trovati</strong>
+                  </div>
+
+                  {filteredTechnicians.length === 0 ? (
+                    <div className="p-6 rounded-xl bg-slate-50 border border-slate-200 text-center text-xs text-slate-600">
+                      Nessun professionista ancora registrato sul CAP <strong>{capSearchQuery}</strong>. Candidati qui sotto per coprire questa zona!
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      {filteredTechnicians.map((tech) => (
+                        <div
+                          key={tech.id}
+                          className={`p-4 rounded-2xl border space-y-2.5 ${
+                            tech.featured ? 'bg-amber-50/40 border-amber-300' : 'bg-white border-slate-200'
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <div className="flex items-center gap-2">
+                                <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-900 text-[11px] font-bold">
+                                  {tech.profession}
+                                </span>
+                                {tech.featured && (
+                                  <span className="px-2 py-0.5 rounded bg-amber-300 text-slate-950 text-[10px] font-extrabold">
+                                    ⭐ Partner in Evidenza
+                                  </span>
+                                )}
+                              </div>
+                              <h3 className="font-extrabold text-slate-900 text-sm mt-1">{tech.companyName}</h3>
+                            </div>
+                            <span className="text-[11px] font-semibold text-slate-500">
+                              CAP: {tech.caps.join(', ')}
+                            </span>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs pt-1">
+                            <a
+                              href={`tel:${tech.phone}`}
+                              className="py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-center"
+                            >
+                              📞 {tech.phone}
+                            </a>
+                            <a
+                              href={`mailto:${tech.email}`}
+                              className="py-2 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold text-center truncate"
+                            >
+                              ✉️ {tech.email}
+                            </a>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* PUNTO 2: MODULO CANDIDATURA COMPLETO PROFESSIONISTA */}
+                <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4 shadow-xs">
+                  <div>
+                    <h3 className="text-base font-bold text-slate-900">
+                      👷 Candidati come Professionista / Artigiano Partner
+                    </h3>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Inserisci tutti i dati obbligatori (Nome azienda, Professione, CAP serviti, Numero di telefono ed Email) per apparire nelle ricerche per CAP.
+                    </p>
+                  </div>
+
+                  {partnerFormSuccess && (
+                    <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-900">
+                      ✓ {partnerFormSuccess}
+                    </div>
+                  )}
+
+                  <form onSubmit={handlePartnerRegistration} className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">Nome dell’Azienda *</label>
+                      <input
+                        type="text"
+                        required
+                        value={partnerCompanyInput}
+                        onChange={(e) => setPartnerCompanyInput(e.target.value)}
+                        placeholder="Es. Idraulica Rossi Srl"
+                        className="w-full p-2.5 border border-slate-300 rounded-xl text-xs"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">Professione *</label>
+                      <select
+                        required
+                        value={partnerProfessionInput}
+                        onChange={(e) => setPartnerProfessionInput(e.target.value)}
+                        className="w-full p-2.5 border border-slate-300 rounded-xl text-xs bg-white"
+                      >
+                        <option value="">Seleziona professione...</option>
+                        <option value="Idraulico">Idraulico</option>
+                        <option value="Elettricista">Elettricista</option>
+                        <option value="Tapparelle e Infissi">Tapparelle e Infissi</option>
+                        <option value="Caldaista / Climatizzazione">Caldaista / Climatizzazione</option>
+                        <option value="Imbianchino / Antimuffa">Imbianchino / Antimuffa</option>
+                        <option value="Fabbro / Serrature">Fabbro / Serrature</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">CAP Serviti (es. 27100, 27010) *</label>
+                      <input
+                        type="text"
+                        required
+                        value={partnerCapsInput}
+                        onChange={(e) => setPartnerCapsInput(e.target.value)}
+                        placeholder="Es. 27100, 20121"
+                        className="w-full p-2.5 border border-slate-300 rounded-xl text-xs"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">Numero di Telefono *</label>
+                      <input
+                        type="tel"
+                        required
+                        value={partnerPhoneInput}
+                        onChange={(e) => setPartnerPhoneInput(e.target.value)}
+                        placeholder="Es. +39 333 1234567"
+                        className="w-full p-2.5 border border-slate-300 rounded-xl text-xs"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">Email Aziendale *</label>
+                      <input
+                        type="email"
+                        required
+                        value={partnerEmailInput}
+                        onChange={(e) => setPartnerEmailInput(e.target.value)}
+                        placeholder="Es. info@azienda.it"
+                        className="w-full p-2.5 border border-slate-300 rounded-xl text-xs"
+                      />
+                    </div>
+
+                    <div className="flex items-end">
+                      <button
+                        type="submit"
+                        className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl"
+                      >
+                        ✅ Invia Candidatura
+                      </button>
+                    </div>
+                  </form>
                 </div>
               </div>
             )}
           </main>
 
           {/* ==================================================================
-              FOOTER COMPLETO: PROPRIETARI, PARTNER + AIUTO, FAQ E NOTE LEGALI
+              FOOTER COMPLETO
              ================================================================== */}
           <footer className="bg-slate-900 text-slate-200 border-t border-slate-800 mt-10">
             <div className="max-w-6xl mx-auto px-4 py-8 space-y-8">
@@ -3502,10 +4082,7 @@
                   </div>
                   <div>
                     <button
-                      onClick={() => {
-                        setModalFormSent(false);
-                        setActiveFooterModal('owner_search');
-                      }}
+                      onClick={() => setActiveTab('technicians')}
                       className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl transition"
                     >
                       🔧 {t.ownerFooterCta}
@@ -3523,10 +4100,7 @@
                   </div>
                   <div>
                     <button
-                      onClick={() => {
-                        setModalFormSent(false);
-                        setActiveFooterModal('pro_apply');
-                      }}
+                      onClick={() => setActiveTab('technicians')}
                       className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold rounded-xl transition"
                     >
                       🏆 {t.proFooterCta}
@@ -3535,7 +4109,6 @@
                 </div>
               </div>
 
-              {/* Collegamenti classici di assistenza, FAQ e note legali */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 pt-6 border-t border-slate-800 text-xs">
                 <div className="space-y-2">
                   <div className="font-bold text-white uppercase tracking-wider">Hai bisogno di aiuto?</div>
@@ -3561,24 +4134,12 @@
                         ❓ Domande Frequenti (FAQ)
                       </button>
                     </li>
-                    <li>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setModalFormSent(false);
-                          setActiveFooterModal('report_abuse');
-                        }}
-                        className="hover:text-emerald-400"
-                      >
-                        🚩 Segnala un abuso o problema tecnico
-                      </button>
-                    </li>
                     <li className="text-slate-500 pt-1">Email diretta: supporto@casachiara.it</li>
                   </ul>
                 </div>
 
                 <div className="space-y-2">
-                  <div className="font-bold text-white uppercase tracking-wider">Strumenti Gratuiti</div>
+                  <div className="font-bold text-white uppercase tracking-wider">Strumenti & Piani</div>
                   <ul className="space-y-1.5 text-slate-400">
                     <li>
                       <button type="button" onClick={() => setActiveTab('explore')} className="hover:text-emerald-400">
@@ -3586,18 +4147,13 @@
                       </button>
                     </li>
                     <li>
-                      <button type="button" onClick={() => setActiveTab('contract')} className="hover:text-emerald-400">
-                        Analizzatore PDF Contratto con IA
+                      <button type="button" onClick={() => setActiveTab('technicians')} className="hover:text-emerald-400">
+                        Ricerca Tecnici per CAP
                       </button>
                     </li>
                     <li>
-                      <button type="button" onClick={() => setActiveTab('handover')} className="hover:text-emerald-400">
-                        Verbale di Consegna Salva-Caparra
-                      </button>
-                    </li>
-                    <li>
-                      <button type="button" onClick={() => setActiveTab('repairs')} className="hover:text-emerald-400">
-                        Guida Riparazioni & Test Muffa
+                      <button type="button" onClick={() => setShowPremiumModal(true)} className="hover:text-amber-400">
+                        ⭐ CasaChiara PRO (Contratto IA & Verbale PDF)
                       </button>
                     </li>
                   </ul>
@@ -3606,15 +4162,6 @@
                 <div className="space-y-2">
                   <div className="font-bold text-white uppercase tracking-wider">Trasparenza & Note Legali</div>
                   <ul className="space-y-1.5 text-slate-400">
-                    <li>
-                      <button
-                        type="button"
-                        onClick={() => setActiveFooterModal('about_info')}
-                        className="hover:text-emerald-400"
-                      >
-                        ℹ️ Chi siamo & Come funziona
-                      </button>
-                    </li>
                     <li>
                       <button
                         type="button"
@@ -3638,25 +4185,92 @@
               </div>
 
               <div className="text-center text-xs text-slate-500 pt-4 border-t border-slate-800">
-                CasaChiara Italia — Recensioni verificate con Codice Personale Anonimo, controllo preventivo IA e tutela privacy GDPR
+                CasaChiara Italia — Recensioni verificate con Codice Personale Anonimo, Badge Buon Locatore e tutela privacy GDPR
               </div>
             </div>
           </footer>
 
-          {/* MODALE UNIVERSALE FOOTER (ASSISTENZA, FAQ, LEGALE, TECNICI, PARTNER) */}
+          {/* ==================================================================
+              MODALE PIANO PREMIUM CASACHIARA PRO (PUNTO 6)
+             ================================================================== */}
+          {showPremiumModal && (
+            <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+              <div className="bg-white rounded-2xl max-w-2xl w-full p-6 space-y-5 shadow-2xl max-h-[90vh] overflow-y-auto">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                  <div>
+                    <span className="text-xs font-extrabold uppercase text-amber-600">Abbonamento & Tutela</span>
+                    <h3 className="text-xl font-extrabold text-slate-900">⭐ Scegli il tuo Piano CasaChiara</h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowPremiumModal(false)}
+                    className="text-slate-400 hover:text-slate-700 font-bold text-lg"
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {/* Piano Gratuito */}
+                  <div className="rounded-xl border border-slate-200 p-4 space-y-3">
+                    <h4 className="font-extrabold text-slate-800">Piano Base — Gratuito</h4>
+                    <p className="text-2xl font-black text-slate-900">0 € <span className="text-xs font-normal text-slate-500">/ sempre</span></p>
+                    <ul className="text-xs text-slate-600 space-y-2">
+                      <li>✅ Consultazione e scrittura recensioni verificate</li>
+                      <li>✅ Ricerca professionisti per CAP</li>
+                      <li>✅ Guida Chi Paga Cosa & Test Muffa</li>
+                      <li>✅ Caricamento immobile per Locatori</li>
+                      <li className="text-slate-400">❌ Analisi Clausole Contratto IA (PDF)</li>
+                      <li className="text-slate-400">❌ Verbale con Foto & Download PDF</li>
+                      <li className="text-slate-400">❌ Navigazione senza spazi sponsorizzati</li>
+                    </ul>
+                    <button
+                      type="button"
+                      onClick={() => toggleProSubscription(false)}
+                      className="w-full py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                    >
+                      Usa Piano Gratuito
+                    </button>
+                  </div>
+
+                  {/* Piano Premium */}
+                  <div className="rounded-xl border-2 border-amber-400 bg-amber-50/40 p-4 space-y-3 relative">
+                    <span className="absolute -top-2.5 right-3 px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-extrabold">
+                      CONSIGLIATO
+                    </span>
+                    <h4 className="font-extrabold text-slate-900">CasaChiara PRO</h4>
+                    <p className="text-2xl font-black text-slate-900">
+                      9,90 € <span className="text-xs font-normal text-slate-600">/ mese (o Pass 3 mesi 14,90€)</span>
+                    </p>
+                    <ul className="text-xs text-slate-800 space-y-2">
+                      <li>✅ Tutto ciò che è nel Piano Base</li>
+                      <li>✅ <strong>Analizza Contratto IA</strong> (rileva clausole nulle)</li>
+                      <li>✅ <strong>Verbale con Foto & Download PDF</strong></li>
+                      <li>✅ <strong>Zero Pubblicità</strong> su tutto il sito</li>
+                    </ul>
+                    <button
+                      type="button"
+                      onClick={() => toggleProSubscription(true)}
+                      className="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold shadow"
+                    >
+                      ⭐ Attiva CasaChiara PRO (Test Immediato)
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* MODALE SUPPORTO / FAQ / NOTE LEGALI */}
           {activeFooterModal && (
             <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
               <div className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
                 <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                   <h3 className="font-bold text-base text-slate-900">
-                    {activeFooterModal === 'owner_search' && 'Trova un Professionista nella tua Provincia'}
-                    {activeFooterModal === 'pro_apply' && 'Candidati come Professionista / Artigiano Partner'}
                     {activeFooterModal === 'contact_support' && '📩 Hai bisogno di aiuto? Contattaci'}
-                    {activeFooterModal === 'report_abuse' && '🚩 Segnala un abuso o problema tecnico'}
                     {activeFooterModal === 'faq_info' && '❓ Domande Frequenti (FAQ)'}
-                    {activeFooterModal === 'about_info' && 'ℹ️ Chi siamo & Come funziona CasaChiara'}
                     {activeFooterModal === 'privacy_info' && '🔒 Privacy Policy & Tutela GDPR'}
-                    {activeFooterModal === 'terms_info' && '📜 Termini di Servizio & Regolamento Recensioni'}
+                    {activeFooterModal === 'terms_info' && '📜 Termini di Servizio & Regolamento'}
                   </h3>
                   <button
                     onClick={() => setActiveFooterModal(null)}
@@ -3666,38 +4280,25 @@
                   </button>
                 </div>
 
-                {['faq_info', 'about_info', 'privacy_info', 'terms_info'].includes(activeFooterModal) ? (
+                {['faq_info', 'privacy_info', 'terms_info'].includes(activeFooterModal) ? (
                   <div className="space-y-3 text-xs text-slate-700 leading-relaxed">
                     {activeFooterModal === 'faq_info' && (
                       <>
                         <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                          <div className="font-bold text-slate-900 mb-1">Come funziona il Codice Personale Anonimo?</div>
-                          <p>Alla prima registrazione il tuo Codice Fiscale viene convertito matematicamente in un codice anonimo univoco (es. <code className="font-mono">AFF-8A3F19C2</code>) non modificabile. Garantisce che ogni persona fisica abbia un solo profilo senza mai mostrare nomi e cognomi.</p>
+                          <div className="font-bold text-slate-900 mb-1">Come si ottiene il Badge Buon Locatore?</div>
+                          <p>Viene assegnato automaticamente agli immobili con almeno 2 recensioni verificate, media proprietario ≥ 4.2/5, spese rendicontate in modo trasparente e nessuna contestazione ingiustificata sulla caparra.</p>
                         </div>
                         <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                          <div className="font-bold text-slate-900 mb-1">Posso recensire una casa in cui vivo ancora?</div>
-                          <p>Sì! Selezionando "Sono ancora in affitto in questa casa", la voce sulla restituzione della caparra resta disattivata finché il contratto non sarà concluso.</p>
-                        </div>
-                        <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                          <div className="font-bold text-slate-900 mb-1">Come può rispondere un proprietario?</div>
-                          <p>Registrandosi come Locatore con il proprio Codice Fiscale, il proprietario vede un banner evidenziato sulle schede del proprio immobile e può pubblicare una replica ufficiale.</p>
+                          <div className="font-bold text-slate-900 mb-1">Quali funzioni sono incluse in CasaChiara PRO?</div>
+                          <p>Le recensioni, la ricerca immobili, la guida Chi Paga Cosa e la ricerca tecnici per CAP sono sempre gratuite. CasaChiara PRO sblocca l’Analizzatore Contratto IA (PDF), il Verbale Fotografico con export PDF e rimuove gli spazi sponsorizzati.</p>
                         </div>
                       </>
                     )}
-                    {activeFooterModal === 'about_info' && (
-                      <p>
-                        <strong>CasaChiara</strong> è la piattaforma italiana indipendente dedicata alla trasparenza delle locazioni residenziali e universitarie. Unisce recensioni basate su fatti oggettivi e verificabili con strumenti gratuiti di tutela pre e post-contratto (Analizzatore PDF IA, Verbale fotografico e Guida Manutenzioni).
-                      </p>
-                    )}
                     {activeFooterModal === 'privacy_info' && (
-                      <p>
-                        Il Codice Fiscale inserito in registrazione non viene mai pubblicato né reso visibile ad altri utenti o proprietari: viene trasformato localmente tramite algoritmo crittografico unidirezionale nel tuo Codice Personale Anonimo, nel pieno rispetto del Regolamento Europeo GDPR (UE 2016/679).
-                      </p>
+                      <p>Il Codice Fiscale inserito in registrazione non viene mai pubblicato né reso visibile ad altri utenti: viene trasformato localmente nel tuo Codice Personale Anonimo (Reg. UE 2016/679 - GDPR).</p>
                     )}
                     {activeFooterModal === 'terms_info' && (
-                      <p>
-                        Ogni recensione deve riferirsi a un’esperienza reale di locazione e contenere esclusivamente fatti oggettivi, verificabili e privi di ingiurie o dati personali non autorizzati. L’autore si assume la piena responsabilità legale di quanto pubblicato manlevando CasaChiara.
-                      </p>
+                      <p>Ogni recensione deve riferirsi a un’esperienza reale di locazione e contenere esclusivamente fatti oggettivi e verificabili.</p>
                     )}
                     <div className="pt-2 flex justify-end">
                       <button
@@ -3711,8 +4312,8 @@
                   </div>
                 ) : modalFormSent ? (
                   <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 space-y-2">
-                    <div className="font-bold text-sm">✓ Richiesta inviata con successo!</div>
-                    <p>Il nostro team ha ricevuto il messaggio e ti ricontatterà entro 24 ore lavorative.</p>
+                    <div className="font-bold text-sm">✓ Segnalazione inviata con successo!</div>
+                    <p>Il messaggio è stato indirizzato all’amministrazione di CasaChiara (supporto@casachiara.it).</p>
                     <button
                       onClick={() => setActiveFooterModal(null)}
                       className="mt-2 px-4 py-2 bg-emerald-600 text-white rounded-lg font-bold"
@@ -3728,86 +4329,34 @@
                     }}
                     className="space-y-3"
                   >
-                    {(activeFooterModal === 'owner_search' || activeFooterModal === 'pro_apply') ? (
-                      <>
-                        <div>
-                          <label className="block text-xs font-bold text-slate-700 mb-1">
-                            Categoria di intervento
-                          </label>
-                          <select className="w-full p-2.5 border border-slate-300 rounded-xl text-xs bg-white">
-                            <option>Idraulico / Caldaie</option>
-                            <option>Imbianchino / Trattamenti Anti-Muffa</option>
-                            <option>Elettricista / Impianti</option>
-                            <option>Falegname / Serramenti</option>
-                            <option>Impresa di Pulizie / Traslochi</option>
-                          </select>
-                        </div>
-                        <div>
-                          <label className="block text-xs font-bold text-slate-700 mb-1">
-                            Provincia o CAP
-                          </label>
-                          <input
-                            type="text"
-                            required
-                            placeholder="Es. PV, MI, BO, RM, TO..."
-                            className="w-full p-2.5 border border-slate-300 rounded-xl text-xs"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-xs font-bold text-slate-700 mb-1">
-                            Email o Telefono di contatto
-                          </label>
-                          <input
-                            type="text"
-                            required
-                            placeholder="nome@email.it oppure 333..."
-                            className="w-full p-2.5 border border-slate-300 rounded-xl text-xs"
-                          />
-                        </div>
-                      </>
-                    ) : (
-                      <>
-                        <div>
-                          <label className="block text-xs font-bold text-slate-700 mb-1">
-                            Argomento della richiesta
-                          </label>
-                          <select className="w-full p-2.5 border border-slate-300 rounded-xl text-xs bg-white">
-                            <option>Supporto tecnico / Accesso account</option>
-                            <option>Assistenza verifica immobile (Locatore)</option>
-                            <option>Segnalazione contenuto o richiesta rettifica</option>
-                            <option>Informazioni generali e collaborazioni</option>
-                          </select>
-                        </div>
-                        <div>
-                          <label className="block text-xs font-bold text-slate-700 mb-1">
-                            La tua Email per la risposta *
-                          </label>
-                          <input
-                            type="email"
-                            required
-                            defaultValue={user?.email !== 'ospite@casachiara.it' ? user?.email : ''}
-                            placeholder="nome@email.it"
-                            className="w-full p-2.5 border border-slate-300 rounded-xl text-xs"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-xs font-bold text-slate-700 mb-1">
-                            Messaggio *
-                          </label>
-                          <textarea
-                            rows={3}
-                            required
-                            placeholder="Descrivi qui come possiamo aiutarti..."
-                            className="w-full p-2.5 border border-slate-300 rounded-xl text-xs"
-                          />
-                        </div>
-                      </>
-                    )}
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        La tua Email per la risposta *
+                      </label>
+                      <input
+                        type="email"
+                        required
+                        defaultValue={user?.email !== 'ospite@casachiara.it' ? user?.email : ''}
+                        placeholder="nome@email.it"
+                        className="w-full p-2.5 border border-slate-300 rounded-xl text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        Messaggio *
+                      </label>
+                      <textarea
+                        rows={3}
+                        required
+                        placeholder="Descrivi qui come possiamo aiutarti..."
+                        className="w-full p-2.5 border border-slate-300 rounded-xl text-xs"
+                      />
+                    </div>
                     <button
                       type="submit"
                       className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl"
                     >
-                      Invia Richiesta
+                      Invia Segnalazione
                     </button>
                   </form>
                 )}
