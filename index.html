@@ -52,6 +52,424 @@
       return /^[A-Z]{6}[0-9LMNPQRSTUV]{2}[ABCDEHLMPRST][0-9LMNPQRSTUV]{2}[A-Z][0-9LMNPQRSTUV]{3}[A-Z]$/.test(cleaned);
     }
 
+    function generateAnonymousCodeFromCF(cf, role) {
+      const cleaned = (cf || '').trim().toUpperCase();
+      let h1 = 0x811c9dc5;
+      let h2 = 0x01000193;
+      for (let i = 0; i < cleaned.length; i++) {
+        const ch = cleaned.charCodeAt(i);
+        h1 ^= ch;
+        h1 = Math.imul(h1, 0x01000193);
+        h2 ^= ch + i * 17;
+        h2 = Math.imul(h2, 0x85ebca6b);
+      }
+      const hexPart = ((h1 >>> 0).toString(16).padStart(4, '0') + (h2 >>> 0).toString(16).padStart(4, '0'))
+        .slice(0, 8)
+        .toUpperCase();
+      const prefix = role === 'landlord' ? 'LOC' : 'AFF';
+      return `${prefix}-${hexPart}`;
+    }
+
+    // --- DIZIONARIO BILINGUE (IT / EN) ---
+    const TRANSLATIONS = {
+      it: {
+        brandSubtitle: 'Trasparenza negli affitti in tutta Italia',
+        navExplore: '1. Cerca Case & Recensioni',
+        navContract: '2. Analizza Contratto IA (PDF)',
+        navHandover: '3. Verbale con Foto',
+        navRepairs: '4. Riparazioni & Test Muffa',
+        navMyProperties: '5. I Miei Immobili',
+        roleTenant: 'Affittuario',
+        roleLandlord: 'Locatore',
+        roleGuest: 'Ospite',
+        logout: 'Esci',
+        ownerScoreLabel: 'Proprietario',
+        contextScoreLabel: 'Zona & Contesto',
+        notRated: 'N.D.',
+        addReviewBtn: '+ Scrivi Recensione Verificata',
+        searchPlaceholder: 'Cerca per città, via, CAP o parola chiave (es. Pavia, Milano, Bologna)...',
+        ownerFooterTitle: 'Sei un proprietario di casa e non sai a chi appoggiarti per le manutenzioni?',
+        ownerFooterDesc: 'Contatta idraulici, elettricisti, imbianchini, falegnami e ditte anti-muffa verificati nella tua provincia.',
+        ownerFooterCta: 'Trova un tecnico nella tua provincia',
+        proFooterTitle: 'Sei un professionista o un artigiano in cerca di espansione?',
+        proFooterDesc: 'Ti mettiamo in contatto diretto con proprietari di casa e inquilini nella tua provincia che cercano interventi rapidi.',
+        proFooterCta: 'Candidati come Partner di Zona'
+      },
+      en: {
+        brandSubtitle: 'Rental transparency across Italy',
+        navExplore: '1. Search Homes & Reviews',
+        navContract: '2. AI Contract Check (PDF)',
+        navHandover: '3. Photo Handover Report',
+        navRepairs: '4. Repairs & Mold Test',
+        navMyProperties: '5. My Properties',
+        roleTenant: 'Tenant',
+        roleLandlord: 'Landlord',
+        roleGuest: 'Guest',
+        logout: 'Logout',
+        ownerScoreLabel: 'Landlord',
+        contextScoreLabel: 'Area & Context',
+        notRated: 'N/A',
+        addReviewBtn: '+ Write Verified Review',
+        searchPlaceholder: 'Search by city, street, ZIP or keyword (e.g. Pavia, Milan, Bologna)...',
+        ownerFooterTitle: 'Are you a homeowner looking for reliable maintenance professionals?',
+        ownerFooterDesc: 'Connect with verified plumbers, electricians, painters, carpenters and mold specialists in your province.',
+        ownerFooterCta: 'Find a technician in your province',
+        proFooterTitle: 'Are you a tradesperson or professional looking to grow?',
+        proFooterDesc: 'We connect you directly with landlords and tenants in your province needing fast maintenance work.',
+        proFooterCta: 'Apply as Local Partner'
+      }
+    };
+
+    // --- MOTORE IA DI CONTROLLO LINGUAGGIO, DIFFAMAZIONE E PRIVACY ---
+    const BAD_WORDS = [
+      'idiota', 'stupido', 'cretino', 'deficiente', 'pezzo di merda', 'merda',
+      'stronzo', 'bastardo', 'vaffanculo', 'cazzo', 'coglione', 'ladro',
+      'truffatore', 'disonesto', 'delinquente', 'pazzo', 'schifoso', 'maiale',
+      'scemo', 'imbecille', 'farabutto', 'canaglia', 'parassita', 'fuck', 'shit', 'idiot', 'scam'
+    ];
+
+    const FULL_NAME_REGEX = /\b(?:sig\.?ra?|signor[ae]?|dott\.?ssa?|ing\.|avv\.|geom\.)\s+[A-ZÀ-Ú][a-zà-ú]{2,}|\b[A-ZÀ-Ú][a-zà-ú]{2,}\s+[A-ZÀ-Ú][a-zà-ú]{2,}\b/g;
+
+    const ALLOWED_CAPITALIZED_PHRASES = [
+      'Via ', 'Viale ', 'Piazza ', 'Corso ', 'Borgo ', 'Largo ', 'Strada ',
+      'Pavia', 'Milano', 'Roma', 'Torino', 'Bologna', 'Firenze', 'Napoli', 'Genova',
+      'CasaChiara', 'Enel', 'Fastweb', 'Vodafone', 'Ikea', 'Poste Italiane', 'Policlinico', 'Facoltà'
+    ];
+
+    function analyzeTextWithAI(text, options = {}) {
+      const { minChars = 0, requireMinChars = false } = options;
+      const trimmed = (text || '').trim();
+
+      if (!trimmed) {
+        if (requireMinChars && minChars > 0) {
+          return {
+            isClean: false,
+            issues: [`Inserisci una giustificazione oggettiva di almeno ${minChars} caratteri.`]
+          };
+        }
+        return { isClean: true, issues: [] };
+      }
+
+      const lower = trimmed.toLowerCase();
+      const issues = [];
+      const normalizedSpaces = trimmed.replace(/\s+/g, ' ');
+      const isRepeatedChars = /^(.)\1{4,}$/.test(normalizedSpaces.replace(/\s+/g, ''));
+
+      if ((requireMinChars && minChars > 0 && (normalizedSpaces.length < minChars || isRepeatedChars)) || isRepeatedChars) {
+        issues.push(`Scrivi una descrizione chiara di almeno ${minChars || 15} caratteri (evita parole singole o caratteri ripetuti).`);
+      }
+
+      const foundBad = BAD_WORDS.filter((w) => new RegExp(`\\b${w}\\b`, 'i').test(lower));
+      if (foundBad.length > 0) {
+        issues.push(`Linguaggio offensivo o accusa personale rilevata ("${foundBad.join(', ')}"). Descrivi solo fatti oggettivi.`);
+      }
+
+      const matches = trimmed.match(FULL_NAME_REGEX) || [];
+      const suspiciousNames = matches.filter(
+        (m) => !ALLOWED_CAPITALIZED_PHRASES.some((allowed) => m.startsWith(allowed.trim()) || allowed.includes(m))
+      );
+      if (suspiciousNames.length > 0) {
+        issues.push(`Privacy Alert: rilevato possibile nome/cognome ("${suspiciousNames[0]}"). Usa solo iniziali (es. "M. R.").`);
+      }
+
+      const emailRegex = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/;
+      const phoneRegex = /(?:\+39\s?)?(?:3\d{2}|0\d{1,3})[\s.-]?\d{3}[\s.-]?\d{3,4}/;
+      if (emailRegex.test(trimmed) || phoneRegex.test(trimmed)) {
+        issues.push('Privacy Alert: non inserire email o numeri di telefono privati nelle recensioni.');
+      }
+
+      return { isClean: issues.length === 0, issues };
+    }
+
+    function sanitizeTextWithAI(text) {
+      let cleaned = text || '';
+      const replacements = {
+        ladro: 'persona che ha trattenuto somme senza giustificativi',
+        truffatore: 'soggetto poco trasparente nella gestione contrattuale',
+        disonesto: 'poco corretto nella gestione accordata',
+        pazzo: 'poco collaborativo',
+        idiota: 'poco professionale',
+        stupido: 'inadeguato',
+        cretino: 'poco corretto',
+        stronzo: 'scortese',
+        bastardo: 'scorretto',
+        merda: 'pessima situazione',
+        cazzo: 'nulla',
+        coglione: 'soggetto scortese',
+        schifoso: 'in pessime condizioni igieniche'
+      };
+      Object.entries(replacements).forEach(([bad, good]) => {
+        cleaned = cleaned.replace(new RegExp(`\\b${bad}\\b`, 'gi'), good);
+      });
+      cleaned = cleaned.replace(FULL_NAME_REGEX, (match) => {
+        if (ALLOWED_CAPITALIZED_PHRASES.some((allowed) => match.startsWith(allowed.trim()) || allowed.includes(match))) {
+          return match;
+        }
+        return match
+          .trim()
+          .split(/\s+/)
+          .map((p) => `${p[0].toUpperCase()}.`)
+          .join(' ');
+      });
+      cleaned = cleaned.replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, '[email rimossa]');
+      cleaned = cleaned.replace(/(?:\+39\s?)?(?:3\d{2}|0\d{1,3})[\s.-]?\d{3}[\s.-]?\d{3,4}/g, '[telefono rimosso]');
+      return cleaned;
+    }
+
+    // --- CRITERI RECENSIONE & OPZIONI NUCLEO ---
+    const OCCUPANTS_OPTIONS = [
+      '1 persona (singolo / studente)',
+      '2 persone (coppia)',
+      '2 persone (coinquilini / studenti)',
+      '3 persone (coinquilini / studenti)',
+      '4 o più persone (coinquilini / studenti)',
+      'Famiglia con figli',
+      'Altro'
+    ];
+
+    const OWNER_CRITERIA = [
+      {
+        key: 'maintenanceSpeed',
+        label: 'Velocità intervento manutenzione',
+        placeholder: 'Es. Guasto alla caldaia risolto in 48 ore tramite tecnico incaricato...'
+      },
+      {
+        key: 'listingAccuracy',
+        label: 'Coerenza annuncio / realtà',
+        placeholder: 'Es. Foto, metratura e stato degli arredi corrispondevano esattamente all’annuncio...'
+      },
+      {
+        key: 'communication',
+        label: 'Comunicazione e disponibilità',
+        placeholder: 'Es. Risponde rapidamente ai messaggi e rispetta sempre il preavviso per le visite...'
+      },
+      {
+        key: 'expensesTransparency',
+        label: 'Trasparenza spese e conguagli',
+        placeholder: 'Es. Ha fornito tutte le bollette originali e il dettaglio del conguaglio condominiale...'
+      },
+      {
+        key: 'moldInsulation',
+        label: 'Assenza muffa, umidità e isolamento termico',
+        placeholder: 'Es. Pareti asciutte tutto l’inverno e infissi a doppi vetri senza spifferi...'
+      },
+      {
+        key: 'depositReturn',
+        label: 'Restituzione caparra (a fine locazione)',
+        placeholder: 'Es. Caparra restituita per intero tramite bonifico entro 10 giorni dalla riconsegna...'
+      }
+    ];
+
+    const CONTEXT_CRITERIA = [
+      {
+        key: 'neighborhood',
+        label: 'Quartiere, sicurezza e vivibilità',
+        placeholder: 'Es. Zona ben illuminata la sera, strade curate e ambiente piacevole...'
+      },
+      {
+        key: 'servicesAmenities',
+        label: 'Servizi & Comodità (supermercati, bus/treno, farmacie)',
+        placeholder: 'Es. Supermercato e fermata bus a 150m, farmacia sotto casa e stazione raggiungibile a piedi...'
+      },
+      {
+        key: 'neighborsNoise',
+        label: 'Vicinato e silenziosità palazzo',
+        placeholder: 'Es. Palazzo tranquillo, buon isolamento acustico tra gli appartamenti...'
+      },
+      {
+        key: 'connectivity',
+        label: 'Connessione Fibra / Copertura rete',
+        placeholder: 'Es. Fibra FTTH 1 Giga attiva e segnale 5G ottimo in tutte le stanze...'
+      }
+    ];
+
+    // --- GUIDA COMPLETA "CHI PAGA COSA?" ---
+    const REPAIR_GUIDE_ITEMS = [
+      { category: 'Riscaldamento & Caldaia', item: 'Revisione annuale fumi e pulizia ordinaria caldaia', payer: 'Affittuario', lawRef: 'D.P.R. 74/2013 & Art. 1609 c.c.', note: 'Manutenzione periodica legata all’uso quotidiano dell’impianto.' },
+      { category: 'Riscaldamento & Caldaia', item: 'Sostituzione caldaia, scheda elettronica o scambiatore guasto', payer: 'Locatore', lawRef: 'Art. 1576 c.c.', note: 'Riparazione straordinaria o vetustà dell’impianto strutturale.' },
+      { category: 'Impianto Idraulico & Bagno', item: 'Sostituzione guarnizioni, flessibili doccia, soffione o galleggiante WC', payer: 'Affittuario', lawRef: 'Art. 1609 c.c.', note: 'Piccola manutenzione ordinaria dovuta al normale utilizzo.' },
+      { category: 'Impianto Idraulico & Bagno', item: 'Rottura tubazioni incassate nel muro o rifacimento colonne di scarico', payer: 'Locatore', lawRef: 'Art. 1575 c.c.', note: 'Intervento strutturale sull’immobile.' },
+      { category: 'Infissi & Serramenti', item: 'Sostituzione cinghia/corda tapparella o maniglia finestra', payer: 'Affittuario', lawRef: 'Art. 1609 c.c.', note: 'Usura da manovra quotidiana dell’inquilino.' },
+      { category: 'Infissi & Serramenti', item: 'Sostituzione intero avvolgibile/tapparella o infissi marci', payer: 'Locatore', lawRef: 'Art. 1576 c.c.', note: 'Sostituzione per vetustà o evento atmosferico.' },
+      { category: 'Elettrodomestici', item: 'Pulizia filtri lavatrice/lavastoviglie e sostituzione lampadine', payer: 'Affittuario', lawRef: 'Art. 1609 c.c.', note: 'Cura ordinaria degli apparecchi in dotazione.' },
+      { category: 'Elettrodomestici', item: 'Sostituzione lavatrice, frigorifero o forno inclusi nel contratto guasti per età', payer: 'Locatore', lawRef: 'Art. 1576 c.c.', note: 'Se forniti arredati nel contratto e non rotti per incuria.' },
+      { category: 'Pareti & Tinteggiatura', item: 'Tinteggiatura a fine contratto per normale usura', payer: 'Locatore', lawRef: 'Cass. n. 29329/2019', note: 'Nulla ogni clausola che impone di imbiancare per il normale degrado d’uso.' },
+      { category: 'Pareti & Tinteggiatura', item: 'Muffa da ponte termico / infiltrazioni esterne', payer: 'Locatore', lawRef: 'Art. 1575 c.c.', note: 'Difetto strutturale di isolamento o impermeabilizzazione dell’edificio.' }
+    ];
+
+    // --- DATI INIZIALI DI ESEMPIO ---
+    const INITIAL_PROPERTIES = [
+      {
+        id: 'prop-1',
+        landlordId: 'LOC-4A9F21B0',
+        landlordName: 'Locatore Verificato (Codice LOC-4A9F21B0)',
+        title: 'Bilocale ristrutturato vicino Policlinico e Facoltà Scientifiche',
+        address: 'Via Ferrata 14, Pavia (PV)',
+        city: 'Pavia',
+        propertyType: 'Appartamento / Stanza privata',
+        rent: 680,
+        condoFees: 95,
+        utilitiesSplit: {
+          acqua: 'Condominiale',
+          riscaldamento: 'Condominiale',
+          luce: 'Autonoma (intestata)',
+          tari: 'Autonoma (intestata)'
+        },
+        conguaglioBehavior: 'Trasparente con pezze giustificative',
+        ownerRating: 4.8,
+        contextRating: 4.5,
+        reviewsCount: 1,
+        reviews: [
+          {
+            id: 'rev-101',
+            authorCode: 'AFF-9C12E4B1',
+            authorEmail: 'giulia.demo@universita.it',
+            stillLivingHere: false,
+            period: 'Set 2024 – Lug 2026',
+            contractType: 'Studenti Universitari',
+            occupants: '2 persone (coinquilini / studenti)',
+            utilitiesSplit: {
+              acqua: 'Condominiale',
+              riscaldamento: 'Condominiale',
+              luce: 'Autonoma (intestata)',
+              tari: 'Autonoma (intestata)'
+            },
+            ownerRating: 4.8,
+            contextRating: 4.5,
+            photos: [],
+            ownerDetails: [
+              { label: 'Velocità intervento manutenzione', score: 5, reason: 'Si è bloccata la tapparella elettrica in sala, tecnico inviato il giorno successivo.' },
+              { label: 'Coerenza annuncio / realtà', score: 5, reason: 'Mobili nuovi come in foto e infissi con doppi vetri reali.' },
+              { label: 'Comunicazione e disponibilità', score: 5, reason: 'Sempre reperibile in orario lavorativo e molto educato.' },
+              { label: 'Trasparenza spese e conguagli', score: 4, reason: 'Inviato il rendiconto dell’amministratore a fine anno; acqua e riscaldamento erano condominiali.' },
+              { label: 'Assenza muffa, umidità e isolamento termico', score: 5, reason: 'Casa caldissima d’inverno e totalmente asciutta senza alcuna traccia di umidità.' },
+              { label: 'Restituzione caparra (a fine locazione)', score: 5, reason: 'Restituita interamente al momento della firma del verbale di uscita.' }
+            ],
+            contextDetails: [
+              { label: 'Quartiere, sicurezza e vivibilità', score: 5, reason: 'Zona universitaria molto ordinata, sicura e ben illuminata anche di sera.' },
+              { label: 'Servizi & Comodità (supermercati, bus/treno, farmacie)', score: 5, reason: 'Supermercato, farmacia e fermata linea 3 a due minuti a piedi.' },
+              { label: 'Vicinato e silenziosità palazzo', score: 4, reason: 'Condominio abitato soprattutto da medici e ricercatori, molto silenzioso.' },
+              { label: 'Connessione Fibra / Copertura rete', score: 4, reason: 'Fibra stabile sui 150 Mbps, ottima per videolezioni.' }
+            ],
+            summary: 'Esperienza molto positiva per due anni. Casa calda d’inverno e zero umidità.',
+            landlordReply: 'Grazie! È stato un piacere avervi come inquiline, avete lasciato l’appartamento in condizioni impeccabili.'
+          }
+        ]
+      },
+      {
+        id: 'prop-2',
+        landlordId: 'UNCLAIMED',
+        landlordName: 'Proprietario non ancora registrato (in attesa di verifica)',
+        title: 'Trilocale luminoso in palazzo d’epoca con cortile interno',
+        address: 'Viale Matteotti 42, Pavia (PV)',
+        city: 'Pavia',
+        propertyType: 'Appartamento / Stanza privata',
+        rent: 850,
+        condoFees: 140,
+        utilitiesSplit: {
+          acqua: 'Condominiale',
+          riscaldamento: 'Autonoma (intestata)',
+          luce: 'Autonoma (intestata)',
+          tari: 'Autonoma (intestata)'
+        },
+        conguaglioBehavior: 'Richieste extra senza documenti',
+        ownerRating: 2.7,
+        contextRating: 4.8,
+        reviewsCount: 1,
+        reviews: [
+          {
+            id: 'rev-102',
+            authorCode: 'AFF-3D71B8A9',
+            authorEmail: 'lorenzo.demo@email.it',
+            stillLivingHere: false,
+            period: 'Ott 2024 – Set 2025',
+            contractType: 'Concordato 3+2',
+            occupants: '3 persone (coinquilini / studenti)',
+            utilitiesSplit: {
+              acqua: 'Condominiale',
+              riscaldamento: 'Autonoma (intestata)',
+              luce: 'Autonoma (intestata)',
+              tari: 'Autonoma (intestata)'
+            },
+            ownerRating: 2.7,
+            contextRating: 4.8,
+            photos: [],
+            ownerDetails: [
+              { label: 'Velocità intervento manutenzione', score: 3, reason: 'Per sostituire la lavatrice rotta abbiamo atteso quasi due settimane.' },
+              { label: 'Coerenza annuncio / realtà', score: 4, reason: 'Appartamento molto bello e spazioso, fedelissimo alle foto.' },
+              { label: 'Comunicazione e disponibilità', score: 3, reason: 'Cordiale all’inizio, più lento nel rispondere negli ultimi mesi di contratto.' },
+              { label: 'Trasparenza spese e conguagli', score: 2, reason: 'Chiesto un conguaglio di 380€ a voce senza allegare il riparto dell’amministratore.' },
+              { label: 'Assenza muffa, umidità e isolamento termico', score: 2, reason: 'Presente condensa persistente sul soffitto del bagno cieco.' },
+              { label: 'Restituzione caparra (a fine locazione)', score: 2, reason: 'Trattenuti 200€ per presunta tinteggiatura di un angolo con condensa già presente.' }
+            ],
+            contextDetails: [
+              { label: 'Quartiere, sicurezza e vivibilità', score: 5, reason: 'Viale alberato elegante e ben frequentato a tutte le ore.' },
+              { label: 'Servizi & Comodità (supermercati, bus/treno, farmacie)', score: 5, reason: 'Stazione ferroviaria a 6 minuti a piedi, supermercato e poste sotto casa.' },
+              { label: 'Vicinato e silenziosità palazzo', score: 4, reason: 'Affaccio interno molto silenzioso nonostante il viale trafficato.' },
+              { label: 'Connessione Fibra / Copertura rete', score: 5, reason: 'Fibra FTTH pura ultraveloce già cablata in ingresso.' }
+            ],
+            summary: 'Zona fantastica e casa bella, ma consigliamo di fare foto dettagliate al check-in e pretendere i documenti per il conguaglio.',
+            landlordReply: null
+          }
+        ]
+      }
+    ];
+
+    // --- COMPONENTE STELLE VISIVE ---
+    function StarDisplay({ rating, size = 14 }) {
+      if (rating === null || rating === undefined) {
+        return <span className="text-xs font-medium text-slate-400">N.D.</span>;
+      }
+      const rounded = Math.round(rating);
+      return (
+        <div className="inline-flex items-center gap-0.5">
+          {[1, 2, 3, 4, 5].map((n) => (
+            <span
+              key={n}
+              style={{ fontSize: `${size}px`, lineHeight: 1 }}
+              className={n <= rounded ? 'text-amber-400' : 'text-slate-300'}
+            >
+              ★
+            </span>
+          ))}
+          <span className="ml-1 text-xs font-bold text-slate-800">{Number(rating).toFixed(1)}</span>
+        </div>
+      );
+    }
+
+    // --- ERROR BOUNDARY DI SICUREZZA PER EVITARE SCHERMATE BIANCHE ---
+    class ErrorBoundary extends React.Component {
+      constructor(props) {
+        super(props);
+        this.state = { hasError: false, errorMessage: '' };
+      }
+      static getDerivedStateFromError(error) {
+        return { hasError: true, errorMessage: error?.message || 'Errore imprevisto di rendering' };
+      }
+      render() {
+        if (this.state.hasError) {
+          return (
+            <div className="min-h-screen bg-slate-900 text-white flex items-center justify-center p-6">
+              <div className="max-w-md w-full bg-slate-800 border border-slate-700 rounded-2xl p-6 space-y-3">
+                <div className="text-lg font-bold text-emerald-400">CasaChiara — Ripristino interfaccia</div>
+                <p className="text-xs text-slate-300">Si è verificato un problema tecnico: {this.state.errorMessage}</p>
+                <button
+                  onClick={() => {
+                    localStorage.removeItem('casachiara_session_v3');
+                    window.location.reload();
+                  }}
+                  className="px-4 py-2 bg-emerald-600 text-white text-xs font-bold rounded-xl"
+                >
+                  Ricarica applicazione
+                </button>
+              </div>
+            </div>
+          );
+        }
+        return this.props.children;
+      }
+    }
+
     // --- LOGO UFFICIALE CONCEPT 1: LA CASA TRASPARENTE (CASA + LENTE) ---
     function CasaChiaraLogo({ darkBg = false, subtitle = null }) {
       const lensStroke = darkBg ? '#38BDF8' : '#0F172A';
@@ -3401,7 +3819,11 @@
     }
 
     const root = ReactDOM.createRoot(document.getElementById('root'));
-    root.render(<App />);
+    root.render(
+      <ErrorBoundary>
+        <App />
+      </ErrorBoundary>
+    );
   </script>
 </body>
 </html>
